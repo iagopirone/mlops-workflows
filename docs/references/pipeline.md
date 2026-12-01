@@ -21,7 +21,7 @@ sources:
 
 Implementado na VISRES-305 (26/11/2026). As decisões e os porquês estão no [ADR 012](../adr/012-pipeline-structure-validation.md), aceito em 26/11/2026. Versionado em 27/11/2026 no PR [#12](https://github.com/iagopirone/mlops-workflows/pull/12). Revisto em 01/12/2026 e versionado no mesmo PR: modelos Pydantic ([ADR 014](../adr/014-pydantic-pipeline-layer.md)) e **sem etapa de finalização** ([ADR 015](../adr/015-terminal-steps-without-finalization.md)).
 
-Este módulo **define e valida** a estrutura de um pipeline. Ele não executa nada: `StepSelector`, `WorkflowRunner` e os outros elementos do orquestrador continuam como esqueletos em `mlops_workflows/domain.py` ([ADR 001](../adr/001-workflow-architecture.md)).
+Este módulo **define e valida** a estrutura de um pipeline. Ele não executa nada. A escolha das etapas prontas fica no `StepSelector` ([seleção de etapas](step-selector.md), VISRES-308); `WorkflowRunner` e os outros elementos do orquestrador continuam como esqueletos em `mlops_workflows/domain.py` ([ADR 001](../adr/001-workflow-architecture.md)).
 
 ## Arquivos
 
@@ -75,8 +75,8 @@ class Pipeline(BaseModel):
 
 - **Todas as etapas têm a mesma estrutura** ([ADR 015](../adr/015-terminal-steps-without-finalization.md)). Não há campo `finalization` nem propriedade `all_steps`.
 - **Etapa terminal:** aquela da qual nenhuma outra depende. Pode haver uma ou várias, sem marcação e sem número obrigatório. Uma etapa de finalização, se existir, é uma `Step` comum.
-- **Ordem de declaração livre:** uma etapa pode vir antes das suas dependências. A ordem de `steps` é preservada.
-- `InstanceOf` aceita só instâncias de `Step`, nunca `dict`, e as guarda sem cópia (`pipeline.steps[0] is step`), o que permite comparar etapas por identidade.
+- **Ordem de declaração livre:** uma etapa pode vir antes das suas dependências. A ordem de `steps` é preservada e usada pelo `StepSelector`.
+- `InstanceOf` aceita só instâncias de `Step`, nunca `dict`, e as guarda sem cópia (`pipeline.steps[0] is step`), como o `StepSelector` exige.
 - **Regras verificadas na criação, nesta ordem.** Todas levantam `pydantic.ValidationError`. As regras 1–3 são conferidas pelo Pydantic nos campos. As 4–6 ficam num `model_validator(mode="after")`, que só roda se os campos forem válidos, e a primeira que falhar gera o erro, com os nomes envolvidos.
 
 | # | Regra | `type` ou mensagem de exemplo |
@@ -100,7 +100,8 @@ class Pipeline(BaseModel):
 - **Sucesso:** **todas** as etapas do pipeline foram efetivamente concluídas com sucesso, num andamento consistente e sem etapas pendentes, em andamento ou com falha não resolvida. Todas as etapas são obrigatórias, porque não existe etapa opcional.
 - **Não bastam:**
   - contar etapas (`len(completed_steps) == len(pipeline.steps)`), que pode dar falso positivo com etapas repetidas ou estranhas;
-  - não haver etapas prontas para começar, o que também acontece com etapas em andamento ou bloqueadas.
+  - receber uma lista vazia do `StepSelector`, que também aparece com etapas em andamento ou bloqueadas ([seleção de etapas](step-selector.md)).
+- Visão geral no diagrama [arquitetura atual do pipeline](../diagrams/pipeline-architecture.md).
 
 ## Limitações
 
@@ -111,7 +112,7 @@ Aprovadas ou registradas pelo usuário em 26/11/2026 (ADR 012):
   - os atributos dos componentes também podem ser alterados, como `ClassCountingComponent.classes`.
 
   Uma execução ainda pode alterar uma referência ou um componente compartilhado.
-- **Sem `hash` com artefatos:** um `Step` que guarda referências de artefatos não pode ser chave de `dict` ou `set`. Um futuro `StepSelector` deve acompanhar as etapas pelo `step_name`.
+- **Sem `hash` com artefatos:** um `Step` que guarda referências de artefatos não pode ser chave de `dict` ou `set`. O `StepSelector` acompanha as etapas pelo `step_name` ([ADR 013](../adr/013-step-selection.md)).
 - **Nomes não normalizados:** `"a"` e `" a"` são etapas diferentes.
 - **Busca de ciclos recursiva:** em cadeias muito longas, da ordem de mil etapas, deve falhar. Isso é **hipótese**, não testada.
 

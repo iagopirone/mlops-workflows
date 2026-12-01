@@ -23,6 +23,8 @@ sources:
 >
 > **Divergência (26/11/2026, [ADR 012](../adr/012-pipeline-structure-validation.md)):** no código, `Step.depends_on` guarda os **identificadores** das etapas (`tuple[str, ...]`), não objetos `Step`, e o `Pipeline` tem a finalização num campo próprio (`finalization`). Veja [pipeline e etapas](../references/pipeline.md).
 >
+> **Divergência (30/11/2026, [ADR 013](../adr/013-step-selection.md)):** o `StepSelector` está implementado em `mlops_workflows/step_selector/` com o contrato da sequência, `execute(pipeline, started_steps, completed_steps) -> list[Step]`, e não `execute(pipeline)` como no diagrama abaixo, que continua sem alteração. Veja [seleção de etapas](../references/step-selector.md).
+>
 > **Divergência (01/12/2026, [ADR 015](../adr/015-terminal-steps-without-finalization.md)):** o `Pipeline` não tem mais o campo `finalization` nem `all_steps`; não existe etapa ou componente de finalização especial. Todas as etapas têm a mesma estrutura, e o pipeline pode ter uma ou várias etapas terminais (sem dependentes). O workflow termina com sucesso quando **todas** as etapas foram concluídas, estado acompanhado pelo `WorkflowRunner`. Uma finalização, se existir, é uma etapa comum. O Mermaid abaixo continua sem alteração.
 
 ```mermaid

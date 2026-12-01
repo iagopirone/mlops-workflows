@@ -43,6 +43,53 @@ sources:
 - Erros de tipo e de estrutura conferidos por `loc` e `type` do `ValidationError` (ADR 014).
 - `test_pipeline.py` sem finalização (ADR 015): uma etapa, sequencial, várias etapas terminais, ramos independentes, ramos paralelos, etapas desconectadas, declaração fora da ordem topológica, preservação das instâncias, `finalization` recusado, nomes duplicados, dependência inexistente e ciclos.
 
+## Resultados verificados em 01/12/2026 (revisão final das camadas Pipeline e StepSelector)
+
+| Execução | Resultado |
+|---|---|
+| `uv run python -m pytest -q -rs tests/unit/pipeline tests/unit/step_selector` | **75 passed** (`test_pipeline.py` 22, +1: ramos independentes) |
+| `uv run python -m pytest -q -rs` (sem ONNX) | **432 passed, 1 skipped** (o skip é o teste do YOLO real) |
+| Estado intermediário só com a VISRES-305 (HEAD `54a8bb4` + código e testes da 305, montado com `git archive` no scratchpad, sem mexer no Git) | **400 passed, 1 skipped**; `okf_lint`, `ruff check` e `ruff format --check` OK |
+
+## Resultados verificados em 01/12/2026 (etapas terminais, ADR 015)
+
+| Execução | Resultado |
+|---|---|
+| `uv run python -m pytest -q -rs tests/unit/pipeline tests/unit/step_selector` | **74 passed**: `test_step.py` 19, `test_pipeline.py` 21, `test_example_pipeline.py` 2, `test_step_selector.py` 32 |
+| `uv run python -m pytest -q -rs` (sem ONNX) | **431 passed, 1 skipped** (o skip é o teste do YOLO real) |
+| Com `DETECTION_MODEL_PATH` e `DETECTION_IMAGE_PATH` | **Não executado** (sem modelos reais) |
+| `uv run python -m pytest -q -rs experiments/...` (quatro pastas) | **Nenhum teste coletado** (as pastas locais só têm `__pycache__`) |
+| `ruff check` e `ruff format --check` em `mlops_workflows tests scripts`; `ruff format --check docs`; `scripts/okf_lint.py`; `git diff --check` | OK |
+
+- `test_pipeline.py` foi reescrito sem a finalização. Cobre uma etapa, sequencial, várias etapas terminais, ramos paralelos, etapas desconectadas, declaração fora da ordem topológica, preservação das instâncias, o campo `finalization` recusado, nomes duplicados, dependência inexistente e ciclos.
+- `test_step_selector.py`: +2 testes (pipeline de uma etapa e declaração fora da ordem topológica). Os testes da finalização foram trocados por "retorno vazio com etapa terminal em andamento" e "ramo concluído enquanto outro segue pendente".
+
+## Resultados verificados em 01/12/2026 (Pydantic na camada de pipeline, ADR 014)
+
+| Execução | Resultado |
+|---|---|
+| `uv run python -m pytest -q -rs tests/unit/pipeline` | **42 passed** (19 de `Step`, 21 de `Pipeline`, 2 do pipeline de exemplo) |
+| `uv run python -m pytest -q -rs tests/unit/step_selector` | **30 passed** |
+| `uv run python -m pytest -q -rs` (sem ONNX) | **429 passed, 1 skipped** (o skip é o teste do YOLO real) |
+| Com `DETECTION_MODEL_PATH` e `DETECTION_IMAGE_PATH` | **Não executado** (sem modelos reais nesta tarefa) |
+| `uv run python -m pytest -q -rs experiments/...` (quatro pastas) | **Nenhum teste coletado**: as pastas `experiments/*/tests` locais só têm `__pycache__` |
+| `ruff check` e `ruff format --check` em `mlops_workflows tests scripts`; `ruff format --check docs`; `scripts/okf_lint.py` | OK. `ruff check .` continua com 492 erros, todos em arquivos de terceiros não versionados de `experiments/` (situação já registrada em 27/11/2026) |
+
+- Os testes de tipo deixaram de conferir o texto da mensagem. Eles conferem o `loc` e o `type` do erro informado pelo Pydantic.
+- Testes novos: `dict` no lugar de artefato (2) e campo desconhecido no `Step`; `dict` no lugar de `Step` e preservação das instâncias no `Pipeline`.
+
+## Resultados verificados em 30/11/2026 (seleção de etapas, VISRES-308)
+
+| Execução | Resultado |
+|---|---|
+| `uv run python -m pytest -q -rs tests/unit/step_selector` | **30 passed** |
+| `uv run python -m pytest -q -rs` (sem ONNX) | **424 passed, 1 skipped** (394 + 30; o skip é o teste do YOLO real) |
+| Com `DETECTION_MODEL_PATH` e `DETECTION_IMAGE_PATH` | **Não executado** (sem modelos reais nesta tarefa) |
+| `uv run python -m pytest -q -rs experiments/...` (quatro pastas) | **Nenhum teste coletado**: nesta branch os testes dos experimentos não são versionados (ficam nas branches dos PRs #9–#11); o `experiments/` local, não versionado, só tem `__pycache__` |
+| `ruff check` e `ruff format --check` nos arquivos versionados e novos (comandos do handoff §3); `scripts/okf_lint.py` | OK |
+
+- `tests/unit/step_selector/conftest.py` tem um `PlaceholderComponent` próprio, de propósito (decisão do usuário, ADR 013): o de `tests/unit/pipeline/conftest.py` não foi movido, para não mudar o escopo das outras suítes.
+
 ## Resultados verificados em 26/11/2026 (Pipeline, VISRES-305)
 
 | Execução | Resultado |
@@ -96,7 +143,9 @@ A contagem por arquivo está em [status](status.md#resultados-de-testes-por-arqu
 | 18/11/2026 (noite, Qwen3-VL) | 287 | Suíte principal inalterada. Fora da suíte: +26 de `experiments/qwen3vl` |
 | 18/11/2026 (Fase 1 BCCD) | 292 | +5 do relatório (Qwen, avaliação). Fora da suíte: `experiments/mirage` 168 (+84, pareamento ótimo), `experiments/e2e` 105 (+19), `experiments/qwen3vl` 39 |
 | 23/11/2026 | 357 | +48 da contagem de classes: 24 do artefato `class_count`, 22 do `ClassCountingComponent`, 2 de integração. Fora da suíte: 332 (inalterado) |
-| 01/12/2026 | 400 | VISRES-305 (ADRs 014 e 015): +6 em `tests/unit/pipeline/` (`test_step.py` 16→19, `test_pipeline.py` 19→22) |
+| 01/12/2026 (noite) | 432 | +1 de `Pipeline` (ramos independentes) |
+| 01/12/2026 (tarde) | 431 | Etapas terminais (ADR 015): `test_pipeline.py` reescrito (21, mesmo total), +2 no `StepSelector` (32) |
+| 01/12/2026 | 429 | +5 do pipeline com Pydantic (3 de `Step`, 2 de `Pipeline`), depois dos 30 do `StepSelector` (30/11/2026, 424) |
 | 26/11/2026 | 394 | +37 do pipeline (`tests/unit/pipeline/`): 16 de `Step`, 19 de `Pipeline`, 2 do pipeline de exemplo. Fora da suíte: 332 (inalterado) |
 | 18/11/2026 (piloto BCCD) | 293 | +1 do relatório (`completed_inferences`). Fora da suíte: `experiments/e2e` 107 (+1 `draw_ground_truth`, +1 `completed_inferences`) |
 
