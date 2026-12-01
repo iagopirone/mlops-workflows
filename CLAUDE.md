@@ -25,6 +25,7 @@
 - Modelos ficam atrás de interfaces injetadas (`ObjectDetector`, `VisualQuestionAnswerer`) e são testados com simuladores (`Fake*`).
 - **Resultados de experimentos vêm só de modelos reais.** Simuladores ficam nos testes; o `ExecutionReport` exige a identidade de modelos reais (`docs/adr/009-execution-report-artifact.md`).
 - **Experimentos com modelos que precisam de dependências próprias** (MIRAGE, Florence-2, Qwen3-VL) usam ambiente isolado (`experiments/<nome>/.venv`, conda ou binário próprio), nunca o `.venv` principal; modelos e saídas ficam fora do Git. Inferência local pesada roda com teto de memória (`systemd-run --user --scope -p MemoryMax=... -p MemorySwapMax=0`).
+- Para criar um experimento, siga `docs/playbooks/create-experiment.md`.
 - **O `VisualQuestionAnsweringComponent` não está integrado ao MIRAGE** (não existe `MirageAnswerer`); a resposta real entra como `TextReference` lida da saída do `run_poc.py`.
 
 ## Verificação (rode ao concluir cada etapa)

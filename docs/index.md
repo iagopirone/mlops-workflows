@@ -15,7 +15,7 @@ Documentação técnica do projeto **mlops-workflows**, no formato OKF 0.2 e no 
 
 ## Categorias
 
-* [Playbooks](playbooks/index.md) - como fazer: testar localmente, criar artefato, componente ou adaptador de modelo, documentar uma mudança.
+* [Playbooks](playbooks/index.md) - como fazer: testar localmente, criar artefato, componente, adaptador de modelo ou experimento, documentar uma mudança.
 * [Referências](references/index.md) - como o projeto é hoje: contratos, artefatos, componentes, MIRAGE, testes, estado e regras.
 * [Diagramas](diagrams/index.md) - pipeline atual e diagramas do ADR 001.
 * [ADR](adr/index.md) - decisões de arquitetura e de processo, com o porquê.

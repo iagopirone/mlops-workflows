@@ -2,6 +2,27 @@
 
 Entradas da mais recente para a mais antiga. Datas absolutas. Formato e regras em [diretrizes OKF](references/okf-guidelines.md#log).
 
+## 2026-12-01
+
+**`.gitignore` para qualquer dado pesado** (decisão do usuário)
+
+- O `.gitignore` da raiz passou a ignorar `experiments/*/{models,bin,data,inputs}/` e `*.onnx`, `*.gguf`, `*.safetensors`, `*.pt`, `*.pth`, `*.ckpt`, `*.tar.gz`, `*.zip`, para qualquer experimento atual ou futuro. Isso resolve a divergência registrada abaixo: os ~2,3 GB de `experiments/{florence2,qwen3vl,e2e}/` deixaram de aparecer como `??`.
+- Verificado: nenhum arquivo versionado em `main`, `feature/experimentos-e2e` ou `feature/experimentos-florence-qwen` casa com os padrões novos (`git ls-tree … | git check-ignore --no-index --stdin`, saída vazia).
+- Atualizados: [criar um experimento](playbooks/create-experiment.md) (seção do Git e checklist), [status](references/status.md) e `handoff.md`.
+- Validação: `ruff check .` → `All checks passed!`; `ruff format --check .` → `148 files already formatted` (o código de terceiros do BCCD e do Florence-2 saiu da varredura).
+
+**Playbook "Criar um experimento"** (pedido do usuário; só documentação, nenhum código alterado, nenhum modelo executado)
+
+- Novo [criar um experimento](playbooks/create-experiment.md): ciclo hipótese e critério de sucesso → plano e aprovação → pasta → ambiente isolado → pesos e dados → execução com teto de memória → adaptador e saídas → testes → avaliação → relatório → documentação → decisão, com checklist.
+- Cada item é marcado como **regra** (`CLAUDE.md`, invariante ou ADR), **convenção** (observada nos experimentos MIRAGE, Florence-2, Qwen3-VL e e2e) ou **proposta**. A seção de decisão (promover, continuar, descartar) e a definição do critério de sucesso antes de rodar são **propostas**, ainda não aprovadas.
+- **Divergências encontradas (verificadas, não corrigidas):**
+  - nesta branch (`feature/experimento-mirage`), `experiments/{florence2,qwen3vl,e2e}/` não têm código, README nem `.gitignore` (estão em `feature/experimentos-e2e` e `feature/experimentos-florence-qwen`); restam só pesos, saídas, dados e `__pycache__`, todos não versionados;
+  - o `.gitignore` da raiz não cobre `models/`, `bin/` nem `data/`; sem os `.gitignore` de cada experimento, ~2,3 GB aparecem como não versionados (`??`). O `handoff.md` atribuía isso ao `.gitignore` da raiz;
+  - o comando de verificação do `CLAUDE.md` inclui `experiments/{e2e,florence2,qwen3vl}/tests`, que nesta branch só têm `__pycache__`;
+  - a [I11](references/invariants.md) exige o `TextDetectionParser`, mas o Florence-2 e o Qwen3-VL usam adaptadores próprios, sem ADR; o playbook registra a divergência como aberta, para decisão do usuário.
+- Atualizados: `playbooks/index.md`, `index.md`, [status](references/status.md), [proveniência](references/provenance.md), [mecanismos transitórios](references/transitional-mechanisms.md) (link), `handoff.md` e uma linha no `CLAUDE.md` da raiz.
+- Validação: `okf_lint` → `OK: no problems found.`; `ruff format --check docs CLAUDE.md experiments/mirage mlops_workflows tests scripts` → 145 arquivos OK. `ruff check .` (492 erros) e `ruff format --check .` (12 arquivos) falham **só** em código de terceiros de `experiments/e2e/data/BCCD_Dataset/` e `experiments/florence2/models/`, lidos pelo ruff porque os `.gitignore` desses experimentos faltam nesta branch. Pytest não rodado (mudança só de documentação).
+
 ## 2026-11-19
 
 **Testes de `DetectionContent` e fixtures compartilhadas do relatório** (pedido do usuário)

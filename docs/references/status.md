@@ -20,7 +20,7 @@ sources:
   title: Evidências da conversa de desenvolvimento
 ---
 
-# Matriz de estado (atualizada em 19/11/2026)
+# Matriz de estado (atualizada em 01/12/2026)
 
 Legenda: **Verificado** = inspecionado no código e/ou executado em 17/11/2026 · **Aprovado** = decisão do usuário ainda sem código · **Hipótese** = não comprovada · **Planejado** = proposta.
 
@@ -60,6 +60,8 @@ Legenda: **Verificado** = inspecionado no código e/ou executado em 17/11/2026 �
 | Revisão do `evidence_basis` e navegação dos links no GitHub | Concluído em 18/11/2026 | `evidence_basis` conferido e corrigido ([proveniência](provenance.md)); links relativos aprovados e aplicados ([ADR 008](../adr/008-relative-internal-links.md)) |
 | Pipelines de ponta a ponta com modelos reais (YOLO e MIRAGE) + relatório como artefato | **Preparação local implementada e testada com dados sintéticos** (18/11/2026); nenhum modelo executado para resultados; E4 e E8 em proposta | E1–E7 aprovadas; [plano](../plans/2026-11-18-plan-real-models-e2e.md), [ADR 009](../adr/009-execution-report-artifact.md), [relatório e drivers](artifact-execution-report.md). Validação do nome do checkpoint no `run_poc.py` (E3) implementada |
 | MIRAGE produzir bounding boxes confiáveis | **Hipótese experimental** | Sem capacidade documentada; veja [MIRAGE](mirage.md) |
+| Playbook [criar um experimento](../playbooks/create-experiment.md) | Escrito em 01/12/2026 (só documentação) | Consolida regras (`CLAUDE.md`, invariantes, ADRs) e convenções observadas; a decisão de promover, continuar ou descartar e o critério de sucesso prévio são **proposta**. Divergências registradas no [log](../log.md) de 01/12/2026: código de `experiments/{florence2,qwen3vl,e2e}/` ausente nesta branch, `.gitignore` da raiz sem `models/`, `bin/` e `data/`, adaptadores próprios × I11 |
+| `.gitignore` para dado pesado | **Aplicado** em 01/12/2026 (decisão do usuário) | O `.gitignore` da raiz ignora `experiments/*/{models,bin,data,inputs}/` e formatos de pesos e arquivos compactados; `ruff check .` e `ruff format --check .` voltaram a passar no repositório inteiro |
 | Orquestrador (`WorkflowRunner`, `StepSelector` etc.) | Só esqueletos | `domain.py` com `NotImplementedError` |
 
 ## Resultados de testes por arquivo (17/11/2026; validador acrescentado em 18/11/2026)
