@@ -17,7 +17,7 @@ sources:
   title: Código, testes e execuções locais
 ---
 
-# Handoff — última atualização: 19/11/2026
+# Handoff — última atualização: 01/12/2026
 
 > Leia este arquivo primeiro. Depois: [status](references/status.md), [log](log.md), as [invariantes](references/invariants.md) e a página técnica da tarefa em curso (índice em [index](index.md)). Regras da documentação: `docs/CLAUDE.md` e [diretrizes OKF](references/okf-guidelines.md). **Modo de trabalho: planejar → executar → validar → documentar, com aprovação do usuário antes de executar.** **O código é a fonte de verdade**; se divergir deste texto, confie no código e corrija este arquivo.
 
@@ -53,7 +53,8 @@ Workflow modular de inferência de ML em Python, com componentes intercambiávei
 
 - Branch: `feature/integracao-mirage`, criada a partir de `d0fb7f2` (fim de `feature/implementar-componentes`). PR #3 (`feature/implementar-componentes` → `rc`): **aberto**, não mesclado.
 - **Versionamento autorizado pelo usuário em 19/11/2026:** todo o trabalho da integração, dos experimentos e da documentação foi dividido em 12 commits por responsabilidade ([plano de commits](plans/2026-11-17-plan-commits.md), atualização de 19/11/2026), enviado para `origin` e aberto como **PR empilhado** com base em `feature/implementar-componentes`. Depois que o #3 for mesclado, a base do PR pode passar para `rc`. Confira o número do PR com `gh pr list`.
-- Ficam fora do Git (`.gitignore`): `experiments/*/{.venv,models,bin,data,outputs}`, `outputs/` da raiz e `__pycache__/`.
+- Ficam fora do Git (`.gitignore` da raiz, desde 01/12/2026, decisão do usuário: dado pesado sempre no `.gitignore`): `experiments/*/{models,bin,data,inputs}/`, `.venv/`, `outputs/`, `__pycache__/` e `*.onnx`, `*.gguf`, `*.safetensors`, `*.pt`, `*.pth`, `*.ckpt`, `*.tar.gz`, `*.zip`. Nenhum arquivo versionado (em `main`, `feature/experimentos-e2e` e `feature/experimentos-florence-qwen`) casa com os padrões novos (`git check-ignore --no-index`).
+- **Divergência verificada em 01/12/2026:** a branch atual é `feature/experimento-mirage` (não `feature/integracao-mirage`). Nela, só `experiments/mirage/` tem código; `experiments/{florence2,qwen3vl,e2e}/` têm só pesos, saídas, dados e `__pycache__` (o código e os `.gitignore` estão em `feature/experimentos-e2e` e `feature/experimentos-florence-qwen`). Os ~2,3 GB de pesos, binários e dados que apareciam como `??` passaram a ser ignorados pelo `.gitignore` da raiz (01/12/2026); o código desses experimentos continua ausente nesta branch.
 - Existem 2 stashes antigos (`stash@{0}`, `stash@{1}`) de outras branches: não mexer.
 - **Regra:** novos commits, push, reset, clean, rebase ou troca de branch só com autorização do usuário.
 
@@ -80,6 +81,7 @@ Workflow modular de inferência de ML em Python, com componentes intercambiávei
 
 - **Nada em andamento.** A reorganização da documentação terminou em 18/11/2026 e aguarda a revisão do usuário.
 - **Aguardando o usuário:**
+  0. (01/12/2026) Revisar o playbook [criar um experimento](playbooks/create-experiment.md) e decidir: as **propostas** (critério de sucesso prévio; promover, continuar ou descartar; variável de autorização em todo experimento); a I11 × adaptadores próprios do Florence-2 e do Qwen3-VL; restaurar nesta branch os `.gitignore` de `experiments/{florence2,qwen3vl,e2e}/`.
   1. Aprovar o resultado da reorganização.
   2. **Próxima prioridade indicada pelo usuário (não iniciada):** testes de ponta a ponta dos dois pipelines, com um relatório de execução persistido como artefato, contendo os resultados e as evidências de cada pipeline. Começa por um **plano** para aprovação.
   3. Revisar o PR empilhado da branch `feature/integracao-mirage` (commits feitos em 19/11/2026).
@@ -94,6 +96,8 @@ Workflow modular de inferência de ML em Python, com componentes intercambiávei
   - separar a pesquisa do MIRAGE e a revisão do parser em relatórios (opcional, ver [plano da reorganização](plans/2026-11-18-plan-docs-restructure.md)).
 
 ## 6. Última tarefa executada
+
+01/12/2026: **playbook [criar um experimento](playbooks/create-experiment.md)** (pedido do usuário; só documentação, nada commitado). Regras, convenções e propostas separadas; a decisão de promover, continuar ou descartar é **proposta** e aguarda aprovação. Divergências registradas no [log](log.md) (inclui adaptadores próprios × I11). Validação: `okf_lint` → `OK: no problems found.`; `ruff format --check` em `docs/`, `CLAUDE.md`, `mlops_workflows/`, `tests/`, `scripts/` e `experiments/mirage/` → 145 arquivos OK. **No repositório inteiro, `ruff check .` (492 erros) e `ruff format --check .` (12 arquivos) falham só em código de terceiros em `experiments/e2e/data/` e `experiments/florence2/models/`**, que o ruff analisa porque os `.gitignore` desses experimentos não existem nesta branch.
 
 19/11/2026 (tarde): **testes de `DetectionContent`** (+17) e **fixtures compartilhadas do relatório** em `tests/unit/artifacts/report/conftest.py`; 309 passed, 1 skipped; commit enviado ao PR #4.
 
