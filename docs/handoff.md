@@ -17,7 +17,7 @@ sources:
   title: Código, testes e execuções locais
 ---
 
-# Handoff — última atualização: 27/11/2026
+# Handoff — última atualização: 01/12/2026
 
 > Leia este arquivo primeiro. Depois: [status](references/status.md), [log](log.md), as [invariantes](references/invariants.md) e a página técnica da tarefa em curso (índice em [index](index.md)). Regras da documentação: `docs/CLAUDE.md` e [diretrizes OKF](references/okf-guidelines.md). **Modo de trabalho: planejar → executar → validar → documentar, com aprovação do usuário antes de executar.** **O código é a fonte de verdade**; se divergir deste texto, confie no código e corrija este arquivo.
 
@@ -48,9 +48,15 @@ Workflow modular de inferência de ML em Python, com componentes intercambiávei
   - respostas inválidas ou ausentes contam como FN, nunca são excluídas;
   - não calcula AP/mAP.
 - Imagens: `np.ndarray` BGR (OpenCV).
-- **`Step`/`Pipeline` (VISRES-305, 26/11/2026):** ficam em `mlops_workflows/pipeline/`, imutáveis na estrutura (`frozen`, tuplas; imutabilidade rasa); `depends_on` guarda **identificadores** (`tuple[str, ...]`); a finalização é o campo `Pipeline.finalization`; a estrutura é validada na criação (`InvalidPipelineError`). Veja [pipeline](references/pipeline.md) e [ADR 012](adr/012-pipeline-structure-validation.md).
+- **`Step`/`Pipeline` (VISRES-305; revisto em 01/12/2026):** ficam em `mlops_workflows/pipeline/`. São modelos Pydantic estritos e imutáveis na estrutura (`frozen`, tuplas; imutabilidade rasa) ([ADR 014](adr/014-pydantic-pipeline-layer.md)), e tipo e estrutura levantam `ValidationError`. `depends_on` guarda **identificadores**. **`Pipeline(pipeline_id, steps)`, sem finalização e sem `all_steps`** ([ADR 015](adr/015-terminal-steps-without-finalization.md)): todas as etapas são iguais, pode haver várias etapas terminais, e a ordem de declaração é livre. O workflow só termina com sucesso quando todas as etapas foram concluídas, estado acompanhado pelo `WorkflowRunner`. Veja [pipeline](references/pipeline.md) e [ADR 012](adr/012-pipeline-structure-validation.md).
 
-## 3. Estado do Git (27/11/2026)
+## 3. Estado do Git (01/12/2026)
+
+- **PR #12 (`feature/estrutura-pipeline`, VISRES-305)** recebeu em 01/12/2026 três commits novos, com autorização e sem reescrever histórico: processo (`CLAUDE.md` e playbooks), código (`Step`/`Pipeline` com Pydantic e sem finalização) e documentação (ADRs 014 e 015). Nenhum merge, rebase nem force-push.
+- **VISRES-308 (`StepSelector`):** implementada localmente e versionada em seguida, num PR empilhado sobre o #12 (`feature/selecao-etapas`).
+- `experiments/` continua não versionado nesta linha de branches; o Ruff roda com `ruff_files` (veja `CLAUDE.md`).
+
+Estado em 27/11/2026:
 
 - **PR #4 dividido e fechado sem merge** em 27/11/2026, a pedido do líder. Substituído pelos PRs empilhados **#5 a #11** (parte 4 = #8, VISRES-337; 5a–5c = #9–#11). Ordem de revisão: #5 → #6 → #7 → #8 e, em paralelo sobre o #7, #9 → #10 → #11. Nenhum foi mesclado. A branch `feature/integracao-mirage` foi preservada. Tabela e verificações no [log](log.md#2026-11-27). PR #3 já foi mesclado em `rc`.
 - Restos locais da divisão, que podem ser removidos com autorização: worktree `split-wt` no scratchpad de outra sessão (branch `feature/experimentos-e2e`) e branch `tmp/split-check`.
@@ -98,12 +104,13 @@ Estado anterior (19/11/2026):
 | Documentação reorganizada em `docs/` no padrão OKF (D1–D6) | 18/11/2026; `scripts/okf_lint.py` → `OK: no problems found.`; conferência de perda de conteúdo feita |
 | `ClassCountingComponent` + artefato `ClassCount` (VISRES-337, 23/11/2026) | 48 testes novos; suíte 357 passed + 1 skipped; experimentos 332 + 1 skipped; exemplo executado com `--detections` sobre JSONs reais já salvos ([contagem](references/component-class-counting.md)) |
 | `Step` + `Pipeline` validados na criação (VISRES-305, 26/11/2026; não commitado) | 37 testes novos; suíte 394 passed + 1 skipped (sem ONNX; não repetido com modelo real após o ajuste final); experimentos 332 + 1 skipped; ruff e okf_lint OK ([pipeline](references/pipeline.md)) |
+| `Step`/`Pipeline` com Pydantic e sem finalização (VISRES-305, 01/12/2026; PR #12) | 43 testes em `tests/unit/pipeline/`; suíte 400 passed + 1 skipped no estado do PR #12, sem modelos reais; Ruff (`ruff_files`) e okf_lint OK ([pipeline](references/pipeline.md)) |
 | Validador `scripts/okf_lint.py` | 35 testes em `tests/unit/scripts/`, incluindo um que valida o `docs/` real; exige links relativos (ADR 008) |
 
 ## 5. Em andamento e pendente
 
 - **VISRES-337 concluída** (23/11/2026): código revisado e aprovado, ADR 011 aceito, commit enviado ao PR #4. Limitações conhecidas mantidas: chave repetida no JSON aceita na leitura; `ClassCount` mutável. Critérios conferidos no Jira em 23/11/2026, sem divergência; comentário na tarefa com o link do PR #4 (status no Jira não alterado).
-- **VISRES-305: implementada em 26/11/2026, aguardando a revisão do usuário.** Nada foi commitado. Depois da revisão: commit, push e PR, só com autorização. O status no Jira não foi alterado.
+- **VISRES-305: revisão de 01/12/2026 (ADRs 014 e 015) versionada no PR #12**, que volta a aguardar revisão. O status no Jira não foi alterado. Pendente (proposta, depende de aprovação): levar a regra do Pydantic aos componentes, que ainda conferem tipos com `isinstance`/`TypeError`.
 - **Aguardando o usuário:**
   1. Aprovar o resultado da reorganização.
   2. **Próxima prioridade indicada pelo usuário (não iniciada):** testes de ponta a ponta dos dois pipelines, com um relatório de execução persistido como artefato, contendo os resultados e as evidências de cada pipeline. Começa por um **plano** para aprovação.
@@ -121,6 +128,8 @@ Estado anterior (19/11/2026):
 ## 6. Última tarefa executada
 
 27/11/2026: **VISRES-305 versionada** e aberta como PR #12, empilhado sobre o #8; 394 passed, 1 skipped na nova base. Veja o [log](log.md#2026-11-27).
+
+01/12/2026: **VISRES-305 revista e versionada no PR #12.** `Step` e `Pipeline` com Pydantic ([ADR 014](adr/014-pydantic-pipeline-layer.md)); `Pipeline(pipeline_id, steps)` sem finalização, com etapas terminais ([ADR 015](adr/015-terminal-steps-without-finalization.md)); regras de processo no `CLAUDE.md` em commit separado. 400 passed, 1 skipped no estado do PR. Veja o [log](log.md#2026-12-01).
 
 27/11/2026: **divisão do PR #4 publicada.** Push das sete branches, PRs empilhados #5–#11 abertos (nenhum mesclado), bases, commits e árvore conferidos, e só então o PR #4 foi fechado sem merge, com comentário e a branch preservada. Comentário na VISRES-337 com o link do #8. Detalhes no [log](log.md#2026-11-27).
 
@@ -153,6 +162,9 @@ Veja o [log](log.md) para o histórico completo.
 - Separar explicitamente duas coisas: (a) respostas textuais multimodais; (b) detecção orientada por texto, com coordenadas.
 - Documentação contínua obrigatória (regra do líder, 17/11/2026): veja `CLAUDE.md`.
 - **Estrutura da documentação (18/11/2026, D1–D6):** `docs/` no padrão OKF do `new-visio-research-models`; `handoff.md` na raiz; autoria `human:iago.pirone`; `evidence_basis` local; validador só com biblioteca padrão. Veja [ADR 007](adr/007-okf-documentation-structure.md).
+- **Pydantic em `Step` e `Pipeline` (01/12/2026, [ADR 014](adr/014-pydantic-pipeline-layer.md)):** tipos validados pelo Pydantic; tipo e estrutura levantam `ValidationError`; `InvalidPipelineError` removido; `InstanceOf` impede que um `dict` vire modelo.
+- **Etapas terminais (01/12/2026, [ADR 015](adr/015-terminal-steps-without-finalization.md)):** nenhuma etapa especial; uma ou várias etapas terminais; ordem de declaração livre; ramos independentes válidos; sucesso só com todas as etapas efetivamente concluídas, a cargo do futuro `WorkflowRunner`.
+- **Processo (01/12/2026):** conferência do Git antes da entrega (`playbooks/test-locally.md`) e Ruff com `ruff_files`.
 - **Modo de trabalho (18/11/2026):** planejar → executar → validar → atualizar a documentação; analisar o contexto e apresentar o plano antes de executar.
 - **Parser (aprovado):**
   - `conf: null` quando não há confiança;
@@ -188,13 +200,15 @@ Veja o [log](log.md) para o histórico completo.
   - o formato de colchetes do treino não é aceito;
   - validade estrutural ≠ precisão espacial.
 - **Validador da documentação:** não é parser YAML completo (lê só os campos que verifica); a conformidade com o `okf-lint.py` oficial **não foi verificada** (ferramenta ausente nesta máquina).
-- **Formatação:** `uv run ruff format --check .` também verifica blocos de código Python dentro dos `.md`. Escreva exemplos já formatados.
+- **Formatação:** o `ruff format --check` (via `ruff_files`, veja `CLAUDE.md`) também verifica blocos de código Python dentro dos `.md`. Escreva exemplos já formatados.
 - `examples/demo_detection.py` desenha as caixas por conta própria, repetindo o que o visualizador faz. Não foi alterado.
 - `domain.py` (`WorkflowRunner` etc.) contém só esqueletos com `NotImplementedError`.
 
 ## 9. Próxima ação concreta
 
-**Agora (27/11/2026):** PRs #5–#12 aguardam revisão, na ordem #5 → #6 → #7 → #8 → #12 e, em paralelo, #9 → #10 → #11. Nada a fazer até o retorno da revisão; nenhum merge sem autorização. O conector Atlassian continua no endpoint V1, obsoleto.
+**Agora (01/12/2026):** PR #12 atualizado com a revisão da VISRES-305; a VISRES-308 entra em seguida, num PR empilhado sobre o #12. Nenhum merge sem autorização.
+
+Situação anterior (27/11/2026): PRs #5–#12 aguardam revisão, na ordem #5 → #6 → #7 → #8 → #12 e, em paralelo, #9 → #10 → #11. Nada a fazer até o retorno da revisão; nenhum merge sem autorização. O conector Atlassian continua no endpoint V1, obsoleto.
 
 Situação anterior (26/11/2026): a arquitetura e o ADR 012 foram aprovados; o ajuste final (tipos de `component` e dos artefatos no `Step`) foi feito e aguarda a confirmação do usuário. Depois disso, só com autorização: commit, push e PR da VISRES-305. Só com autorização: commit na `feature/organizar-pipeline`, push e PR empilhado sobre o #4. O ADR 012 passa a Aceito depois da aprovação.
 
@@ -238,7 +252,7 @@ Histórico da frente anterior:
 
 ## 10. Arquivos para retomar
 
-- Pipeline (VISRES-305): `mlops_workflows/pipeline/{step,pipeline,invalid_pipeline_error}.py`, `mlops_workflows/domain.py`, `tests/unit/pipeline/` (`conftest.py`, `test_step.py`, `test_pipeline.py`, `test_example_pipeline.py`).
+- Pipeline (VISRES-305): `mlops_workflows/pipeline/{step,pipeline}.py` (Pydantic e sem finalização desde 01/12/2026; `invalid_pipeline_error.py` removido), `mlops_workflows/domain.py`, `tests/unit/pipeline/` (`conftest.py`, `test_step.py`, `test_pipeline.py`, `test_example_pipeline.py`).
 - Contagem de classes (VISRES-337): `mlops_workflows/artifacts/class_count/`, `mlops_workflows/components/class_counting/`, `examples/demo_class_counting.py`, testes em `tests/{unit,integration}/components/class_counting/` e `tests/unit/artifacts/class_count/`.
 - Código: `mlops_workflows/components/interface.py`, `mlops_workflows/artifacts/{interface,content}.py`, `mlops_workflows/artifacts/detection/`, `mlops_workflows/components/{object_detection,detection_visualization,visual_question_answering,text_detection_parsing}/`, `examples/demo_detection.py`.
 - Testes: `tests/unit/components/`, `tests/integration/components/`, `tests/unit/scripts/`.

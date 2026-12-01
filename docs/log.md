@@ -2,6 +2,31 @@
 
 Entradas da mais recente para a mais antiga. Datas absolutas. Formato e regras em [diretrizes OKF](references/okf-guidelines.md#log).
 
+## 2026-12-01
+
+**VISRES-305 — revisão do `Pipeline` versionada no PR #12** (autorizada pelo usuário; nenhum merge, rebase ou force-push)
+
+- **Commits novos no PR #12**, sem reescrever o histórico: um commit de processo (`CLAUDE.md` e playbooks), um de código (`Step`, `Pipeline` e testes) e um de documentação.
+- **Processo (commit separado, decisão do usuário):**
+  - `CLAUDE.md` ganhou a regra de usar o Pydantic em vez de `isinstance`/`TypeError` e a conferência do Git antes da entrega;
+  - o Ruff passou a rodar com a função `ruff_files`: arquivos versionados, inclusive `experiments/`, mais os novos fora de `experiments/`, sem os arquivos de terceiros não versionados (decisão de 27/11/2026);
+  - atualizados `docs/CLAUDE.md`, `playbooks/test-locally.md` (seção "Conferir o Git antes da entrega"), `playbooks/document-a-change.md` e `references/tooling.md`.
+- **Pydantic em `Step` e `Pipeline`** ([ADR 014](adr/014-pydantic-pipeline-layer.md)):
+  - `BaseModel` com `strict`, `extra="forbid"` e `frozen`;
+  - `InstanceOf` nos campos de modelos, para recusar `dict` e guardar as instâncias sem cópia;
+  - tipo e estrutura levantam `ValidationError`;
+  - `invalid_pipeline_error.py` removido.
+- **Etapas terminais sem finalização** ([ADR 015](adr/015-terminal-steps-without-finalization.md)):
+  - `Pipeline(pipeline_id, steps)`, sem `finalization` nem `all_steps`;
+  - regras de finalização removidas;
+  - ordem de declaração livre;
+  - ramos independentes válidos;
+  - itens 8–11 confirmados pelo usuário, com o item 9 corrigido por ele: contar etapas não basta, e o sucesso exige todas as etapas efetivamente concluídas, com andamento consistente;
+  - a regra fica só na docstring de `WorkflowRunner.run`, sem implementação.
+- **Testes:** `tests/unit/pipeline/` com 43 passed. Suíte principal no estado do PR #12: **400 passed, 1 skipped**. Sem modelos reais.
+- **Documentação:** ADRs 014 e 015; seções de atualização no ADR 012 e nota no ADR 001, sem apagar o texto anterior; notas de divergência nos diagramas do ADR 001, sem alterar o Mermaid; `pipeline.md`, `contracts.md` (`Step`/`Pipeline`), invariantes (I6), `test-suite.md`, `status.md`, `provenance.md`, `repository-structure.md`, índices e handoff.
+- **Fora deste PR:** o `StepSelector` (VISRES-308) vem num PR empilhado sobre o #12.
+
 ## 2026-11-27
 
 **VISRES-305 versionada e PR #12 aberto** (autorizado pelo usuário; nenhum merge)

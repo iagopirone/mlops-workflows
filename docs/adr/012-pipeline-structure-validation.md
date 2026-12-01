@@ -131,3 +131,16 @@ sources:
 - **Recursão no ciclo:** a busca de ciclos é recursiva. Pelo limite padrão de recursão do Python, uma cadeia de dependências muito longa (da ordem de mil etapas) deve falhar. Isso é **hipótese**, não testada.
 - **Imutabilidade rasa:** referências de artefatos e componentes dentro das etapas continuam mutáveis (veja "Por quê").
 - **Detalhes:** [Pipeline e etapas](../references/pipeline.md).
+
+## Atualização de 01/12/2026 (ADR 014)
+
+- **Itens 3 (só `@dataclass(frozen=True)`), 9 e 11 substituídos** pelo [ADR 014](014-pydantic-pipeline-layer.md), por decisão do usuário: `Step` e `Pipeline` passam a ser `BaseModel` estritos e imutáveis (`frozen=True`).
+- Erros de tipo e de estrutura levantam `pydantic.ValidationError`. `InvalidPipelineError` (item 1) foi removido.
+- As regras de estrutura, a ordem delas, as mensagens, as tuplas e a imutabilidade rasa continuam como descritas acima.
+
+## Atualização de 01/12/2026 (ADR 015)
+
+- **Item 4 substituído** pelo [ADR 015](015-terminal-steps-without-finalization.md), por decisão do usuário. O `Pipeline` perdeu `finalization` e `all_steps` e passou a ser `Pipeline(pipeline_id, steps)`, em que todas as etapas têm a mesma estrutura e pode haver várias etapas terminais.
+- **Item 5:** as regras "ausência de etapas de processamento" (agora "pelo menos uma etapa"), "dependência da finalização" e "etapa sem caminho até a finalização" foram substituídas ou removidas. Continuam valendo: IDs duplicados, dependências externas, ciclos, IDs vazios, autodependência e dependência repetida.
+- **Item 6:** o pipeline de exemplo não tem mais a finalização simulada, e `visualize` e `count` são etapas terminais.
+- O texto acima continua como registro da decisão de 26/11/2026.

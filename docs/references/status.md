@@ -20,7 +20,7 @@ sources:
   title: Evidências da conversa de desenvolvimento
 ---
 
-# Matriz de estado (atualizada em 26/11/2026)
+# Matriz de estado (atualizada em 30/11/2026)
 
 Legenda: **Verificado** = inspecionado no código e/ou executado em 17/11/2026 · **Aprovado** = decisão do usuário ainda sem código · **Hipótese** = não comprovada · **Planejado** = proposta.
 
@@ -63,7 +63,9 @@ Legenda: **Verificado** = inspecionado no código e/ou executado em 17/11/2026 �
 | MIRAGE produzir bounding boxes confiáveis | **Hipótese experimental** | Sem capacidade documentada; veja [MIRAGE](mirage.md) |
 | `ClassCountingComponent` + artefato `ClassCount` (VISRES-337) | **Verificado e aprovado** em 23/11/2026; commit autorizado (VISRES-337) | Regras da tarefa e decisões do [ADR 011](../adr/011-class-counting-component.md) aprovadas pelo usuário depois da revisão do código. Limitações conhecidas registradas, sem correção: chave repetida no JSON aceita na leitura; `ClassCount` mutável. 48 testes novos (24 + 22 + 2); suíte principal 357 passed + 1 skipped; experimentos 332 + 1 skipped. Exemplo `examples/demo_class_counting.py` executado só com `--detections` sobre JSONs já salvos (YOLO e Qwen3-VL); o caminho `--model` não foi executado. Veja [contagem](component-class-counting.md) |
 | `Step` e `Pipeline` em `mlops_workflows/pipeline/` (VISRES-305) | **Verificado** em 26/11/2026; aprovado e versionado em 27/11/2026 no PR [#12](https://github.com/iagopirone/mlops-workflows/pull/12) (base #8; 394 passed + 1 skipped na nova base) | Imutáveis na estrutura (rasa), tipos de `component` e dos artefatos verificados, `depends_on` por identificador, finalização em campo próprio, validação na criação (IDs duplicados ou vazios, dependência externa, ciclo, autodependência, dependência repetida, nenhuma etapa de processamento, dependência da finalização, etapa sem caminho até a finalização). Decisões 1–11 aprovadas em 26/11/2026 ([ADR 012](../adr/012-pipeline-structure-validation.md), aceito); arquitetura aprovada pelo usuário em 27/11/2026. 37 testes novos; suíte 394 passed + 1 skipped (ONNX não repetido após o ajuste final); experimentos 332 + 1 skipped. Pipeline de exemplo só estrutural, num teste. Veja [pipeline](pipeline.md) |
-| Orquestrador (`WorkflowRunner`, `StepSelector` etc.) | Só esqueletos | `domain.py` com `NotImplementedError`; `Step` e `Pipeline` agora vêm de `mlops_workflows/pipeline/` |
+| Pydantic em `Step` e `Pipeline` (ADR 014) | **Verificado** em 01/12/2026; decisões aprovadas pelo usuário; versionado no PR #12 (VISRES-305) | `BaseModel` estrito e imutável; tipo e estrutura levantam `ValidationError`; `InvalidPipelineError` removido. **Pendente (proposta):** os componentes ainda conferem tipos com `isinstance`/`TypeError` |
+| Pipeline sem etapa de finalização: etapas terminais (ADR 015) | **Verificado** em 01/12/2026; decisão do usuário; versionado no PR #12 (VISRES-305) | `Pipeline(pipeline_id, steps)`, sem `finalization` nem `all_steps`; regras de finalização removidas; ordem de declaração livre; ramos independentes válidos; conclusão = todas as etapas efetivamente concluídas, com andamento consistente, acompanhada pelo futuro `WorkflowRunner` (só docstring; contar etapas não basta). Itens 8–11 do ADR 015 confirmados pelo usuário em 01/12/2026 |
+| Orquestrador (`WorkflowRunner`, `StepSelector` etc.) | Só esqueletos | `domain.py` com `NotImplementedError`; `Step` e `Pipeline` vêm de `mlops_workflows/pipeline/` |
 
 ## Resultados de testes por arquivo (17/11/2026; validador acrescentado em 18/11/2026)
 

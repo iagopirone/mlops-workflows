@@ -72,6 +72,28 @@ class Component(ABC):
 | `TextDetectionParsingComponent` | `tuple[ImageContent, TextContent]` | Nasceu assim (17/11/2026) |
 | `ObjectDetectionComponent` | `np.ndarray` | **Divergente.** Não alterado por decisão do usuário (não refatorar outros componentes automaticamente) |
 
+## `Step` e `Pipeline` (`mlops_workflows/pipeline/`)
+
+```python
+class Step(BaseModel):  # strict, extra="forbid", frozen
+    step_name: str
+    component: Component
+    depends_on: tuple[str, ...] = ()
+    input_artifacts: tuple[InstanceOf[ArtifactReference], ...] = ()
+    output_artifacts: tuple[InstanceOf[ArtifactReference], ...] = ()
+
+
+class Pipeline(BaseModel):  # strict, extra="forbid", frozen
+    pipeline_id: str
+    steps: tuple[InstanceOf[Step], ...]
+```
+
+- Erros de tipo e de estrutura levantam `pydantic.ValidationError` ([ADR 014](../adr/014-pydantic-pipeline-layer.md)).
+- `InstanceOf` aceita só instâncias e as guarda sem cópia.
+- Não existe `finalization` nem `all_steps`. Todas as etapas estão em `steps`, e pode haver várias etapas terminais ([ADR 015](../adr/015-terminal-steps-without-finalization.md)).
+- A conclusão do workflow não é decidida aqui.
+- Regras e testes em [pipeline e etapas](pipeline.md).
+
 ## Interfaces de modelo (injetadas pelo construtor)
 
 | Interface | Método | Implementações |
