@@ -1,8 +1,9 @@
 """Define the example blood-cell pipeline and check that its structure is valid.
 
 The pipeline is only built and validated: nothing is executed, no model is
-loaded and no file is read or written. Detection uses a fake detector; the
-finalization uses a placeholder because no finalization component exists yet.
+loaded and no file is read or written. Detection uses a fake detector.
+Visualization and counting are independent terminal steps: no step depends
+on them, and no finalization step exists.
 """
 
 import numpy as np
@@ -19,7 +20,6 @@ from mlops_workflows.components.class_counting.class_counting_component import (
 from mlops_workflows.components.detection_visualization.detection_visualization_component import (
     DetectionVisualizationComponent,
 )
-from mlops_workflows.components.interface import Component
 from mlops_workflows.components.object_detection.object_detection_component import (
     ObjectDetectionComponent,
 )
@@ -35,8 +35,8 @@ class FakeDetector(ObjectDetector):
         return []
 
 
-def build_example_pipeline(finalization_component: Component) -> Pipeline:
-    """Build detection -> (visualization, counting) -> finalization."""
+def build_example_pipeline() -> Pipeline:
+    """Build detection -> (visualization, counting)."""
     image = ImageReference(name="sensor_image", location="example/image.jpg")
     detections = DetectionReference(
         name="detections",
@@ -65,39 +65,31 @@ def build_example_pipeline(finalization_component: Component) -> Pipeline:
         input_artifacts=(detections,),
         output_artifacts=(counts,),
     )
-    finalize = Step(
-        step_name="finalize",
-        component=finalization_component,
-        depends_on=("visualize", "count"),
-        input_artifacts=(annotated, counts),
-    )
 
-    return Pipeline(
-        pipeline_id="blood-cells",
-        steps=(detect, visualize, count),
-        finalization=finalize,
-    )
+    return Pipeline(pipeline_id="blood-cells", steps=(detect, visualize, count))
 
 
-def test_example_pipeline_is_valid(component):
-    """Accept the example pipeline with its finalization."""
-    pipeline = build_example_pipeline(component)
+def test_example_pipeline_is_valid():
+    """Accept the example pipeline in declaration order."""
+    pipeline = build_example_pipeline()
 
     assert pipeline.pipeline_id == "blood-cells"
-    assert [step.step_name for step in pipeline.all_steps] == [
+    assert [step.step_name for step in pipeline.steps] == [
         "detect",
         "visualize",
         "count",
-        "finalize",
     ]
 
 
-def test_finalization_waits_for_the_final_outputs(component):
-    """Make the finalization depend on the steps that produce final outputs."""
-    pipeline = build_example_pipeline(component)
-    steps = {step.step_name: step for step in pipeline.all_steps}
+def test_visualization_and_counting_are_independent_terminal_steps():
+    """Make both branches depend only on detection, with no step after them."""
+    pipeline = build_example_pipeline()
+    steps = {step.step_name: step for step in pipeline.steps}
+    dependencies = {name for step in pipeline.steps for name in step.depends_on}
 
-    assert pipeline.finalization.depends_on == ("visualize", "count")
-    assert pipeline.finalization.input_artifacts == (
-        steps["visualize"].output_artifacts + steps["count"].output_artifacts
-    )
+    terminal = [name for name in steps if name not in dependencies]
+
+    assert terminal == ["visualize", "count"]
+    assert steps["visualize"].depends_on == ("detect",)
+    assert steps["count"].depends_on == ("detect",)
+    assert steps["detect"].output_artifacts[0] in steps["count"].input_artifacts

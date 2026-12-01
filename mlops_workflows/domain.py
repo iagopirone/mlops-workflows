@@ -53,7 +53,15 @@ class ComponentExecutor:
 
 class WorkflowRunner:
     def run(self, event: Event, pipeline: Pipeline) -> None:
-        """Coordinate the steps until completion or failure."""
+        """Coordinate the steps until completion or failure.
+
+        The workflow succeeds only when every step of the pipeline has
+        actually completed successfully, with a consistent progress state
+        and no pending, running or failed step left; the runner tracks that
+        state. Counting completed steps is not enough, and neither is an
+        empty selection from the ``StepSelector``, because steps may still
+        be running or blocked.
+        """
         raise NotImplementedError
 
 

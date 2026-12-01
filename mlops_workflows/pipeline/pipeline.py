@@ -1,91 +1,63 @@
 """Define a pipeline and validate the structure of its steps."""
 
 from collections import Counter
-from dataclasses import dataclass
+from typing import Self
 
-from mlops_workflows.pipeline.invalid_pipeline_error import InvalidPipelineError
+from pydantic import BaseModel, ConfigDict, Field, InstanceOf, model_validator
+
 from mlops_workflows.pipeline.step import Step
 
 
-@dataclass(frozen=True)
-class Pipeline:
-    """Group the processing steps and the finalization of a workflow.
+class Pipeline(BaseModel):
+    """Group the steps of a workflow and their dependencies.
 
-    The finalization is a regular step kept in its own field, so every
-    pipeline has exactly one. The structure is validated on creation: an
-    invalid pipeline cannot be built.
+    Every step has the same structure: none is special. A step that no
+    other step depends on is a terminal step; a pipeline may have one or
+    several, and they need no explicit marking. Steps may be declared in
+    any order, not only in topological order.
+
+    The structure is validated on creation: an invalid pipeline cannot be
+    built. Pydantic validates the field types, the blank identifier and the
+    empty ``steps``; ``InstanceOf`` accepts only ``Step`` instances, never
+    dicts, so the steps are kept as given. The validator below covers the
+    rules that depend on the whole set of steps.
     """
 
-    pipeline_id: str
-    steps: tuple[Step, ...]
-    finalization: Step
+    model_config = ConfigDict(strict=True, extra="forbid", frozen=True)
 
-    def __post_init__(self) -> None:
-        """Reject inconsistent pipeline structures."""
-        if not isinstance(self.steps, tuple):
-            raise TypeError("Expected a tuple of steps.")
+    pipeline_id: str = Field(pattern=r"\S")
+    steps: tuple[InstanceOf[Step], ...] = Field(min_length=1)
 
-        if not all(isinstance(step, Step) for step in self.all_steps):
-            raise TypeError("Expected Step instances.")
-
-        if not isinstance(self.pipeline_id, str):
-            raise TypeError("Expected a string pipeline_id.")
-
-        if not self.pipeline_id.strip():
-            raise InvalidPipelineError("The pipeline id must not be empty.")
-
-        if not self.steps:
-            raise InvalidPipelineError(
-                "The pipeline needs at least one processing step."
-            )
-
+    @model_validator(mode="after")
+    def _check_structure(self) -> Self:
+        """Reject inconsistent pipeline structures, first failure only."""
         self._reject_duplicate_names()
         self._reject_unknown_dependencies()
-        self._reject_dependencies_on_finalization()
         self._reject_cycles()
-        self._reject_steps_outside_finalization()
-
-    @property
-    def all_steps(self) -> tuple[Step, ...]:
-        """Return the processing steps followed by the finalization."""
-        return (*self.steps, self.finalization)
+        return self
 
     def _dependencies(self) -> dict[str, tuple[str, ...]]:
-        return {step.step_name: step.depends_on for step in self.all_steps}
+        return {step.step_name: step.depends_on for step in self.steps}
 
     def _reject_duplicate_names(self) -> None:
-        counts = Counter(step.step_name for step in self.all_steps)
+        counts = Counter(step.step_name for step in self.steps)
         duplicated = [name for name, count in counts.items() if count > 1]
 
         if duplicated:
-            raise InvalidPipelineError(
-                f"Duplicated step names: {', '.join(duplicated)}."
-            )
+            raise ValueError(f"Duplicated step names: {', '.join(duplicated)}.")
 
     def _reject_unknown_dependencies(self) -> None:
-        names = {step.step_name for step in self.all_steps}
+        names = {step.step_name for step in self.steps}
         unknown = [
             f"{step.step_name} -> {dependency}"
-            for step in self.all_steps
+            for step in self.steps
             for dependency in step.depends_on
             if dependency not in names
         ]
 
         if unknown:
-            raise InvalidPipelineError(
+            raise ValueError(
                 f"Dependencies outside the pipeline: {', '.join(unknown)}."
-            )
-
-    def _reject_dependencies_on_finalization(self) -> None:
-        dependents = [
-            step.step_name
-            for step in self.steps
-            if self.finalization.step_name in step.depends_on
-        ]
-
-        if dependents:
-            raise InvalidPipelineError(
-                f"Steps depending on the finalization: {', '.join(dependents)}."
             )
 
     def _reject_cycles(self) -> None:
@@ -109,26 +81,4 @@ class Pipeline:
         for name in dependencies:
             cycle = find_cycle(name, [])
             if cycle:
-                raise InvalidPipelineError(
-                    f"Circular dependency: {' -> '.join(cycle)}."
-                )
-
-    def _reject_steps_outside_finalization(self) -> None:
-        dependencies = self._dependencies()
-        reached: set[str] = set()
-        pending = list(self.finalization.depends_on)
-
-        while pending:
-            name = pending.pop()
-            if name not in reached:
-                reached.add(name)
-                pending.extend(dependencies[name])
-
-        unreached = [
-            step.step_name for step in self.steps if step.step_name not in reached
-        ]
-
-        if unreached:
-            raise InvalidPipelineError(
-                f"Steps without a path to the finalization: {', '.join(unreached)}."
-            )
+                raise ValueError(f"Circular dependency: {' -> '.join(cycle)}.")
