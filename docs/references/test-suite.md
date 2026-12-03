@@ -31,6 +31,28 @@ sources:
 - **`tests/unit/scripts/`** (18/11/2026): testes do validador `scripts/okf_lint.py`. Um deles (`test_real_docs_bundle_is_valid`) valida o `docs/` real, então **uma documentação quebrada (link, índice ou frontmatter) faz a suíte falhar**.
 - **Regra:** nunca carregar o MIRAGE em testes automatizados. Um teste real futuro deverá ser pulado quando não estiver configurado, como o do ONNX.
 
+## Resultados verificados em 01/12/2026 (VISRES-305: Pydantic e etapas terminais)
+
+| Execução | Resultado |
+|---|---|
+| `uv run python -m pytest -q -rs tests/unit/pipeline` | **43 passed** (`test_step.py` 19, `test_pipeline.py` 22, `test_example_pipeline.py` 2) |
+| `uv run python -m pytest -q -rs` (sem ONNX), no estado do PR #12 | **400 passed, 1 skipped** (o skip é o teste do YOLO real) |
+| Com `DETECTION_MODEL_PATH` e `DETECTION_IMAGE_PATH` | **Não executado** (sem modelos reais) |
+| Ruff (`ruff_files`), `scripts/okf_lint.py` | OK |
+
+- Erros de tipo e de estrutura conferidos por `loc` e `type` do `ValidationError` (ADR 014).
+- `test_pipeline.py` sem finalização (ADR 015): uma etapa, sequencial, várias etapas terminais, ramos independentes, ramos paralelos, etapas desconectadas, declaração fora da ordem topológica, preservação das instâncias, `finalization` recusado, nomes duplicados, dependência inexistente e ciclos.
+
+## Resultados verificados em 26/11/2026 (Pipeline, VISRES-305)
+
+| Execução | Resultado |
+|---|---|
+| `uv run python -m pytest -q -rs tests/unit/pipeline` | **37 passed** (16 de `Step`, 19 de `Pipeline`, 2 do pipeline de exemplo) |
+| `uv run python -m pytest -q -rs` (sem ONNX) | **394 passed, 1 skipped** (357 + 37; o skip é o teste do YOLO real) |
+| Com `DETECTION_MODEL_PATH` e `DETECTION_IMAGE_PATH` | **391 passed** antes do ajuste final (roda uma inferência real do YOLO no teste de integração já existente); **não repetido** depois do ajuste, por decisão do usuário (sem modelos reais) |
+| `uv run python -m pytest -q -rs experiments/mirage/tests experiments/e2e/tests experiments/florence2/tests experiments/qwen3vl/tests` | **332 passed, 1 skipped** (inalterado) |
+| `ruff check .`, `ruff format --check .`, `scripts/okf_lint.py` | OK |
+
 ## Resultados verificados em 23/11/2026 (contagem de classes, VISRES-337)
 
 | Execução | Resultado |
@@ -74,6 +96,8 @@ A contagem por arquivo está em [status](status.md#resultados-de-testes-por-arqu
 | 18/11/2026 (noite, Qwen3-VL) | 287 | Suíte principal inalterada. Fora da suíte: +26 de `experiments/qwen3vl` |
 | 18/11/2026 (Fase 1 BCCD) | 292 | +5 do relatório (Qwen, avaliação). Fora da suíte: `experiments/mirage` 168 (+84, pareamento ótimo), `experiments/e2e` 105 (+19), `experiments/qwen3vl` 39 |
 | 23/11/2026 | 357 | +48 da contagem de classes: 24 do artefato `class_count`, 22 do `ClassCountingComponent`, 2 de integração. Fora da suíte: 332 (inalterado) |
+| 01/12/2026 | 400 | VISRES-305 (ADRs 014 e 015): +6 em `tests/unit/pipeline/` (`test_step.py` 16→19, `test_pipeline.py` 19→22) |
+| 26/11/2026 | 394 | +37 do pipeline (`tests/unit/pipeline/`): 16 de `Step`, 19 de `Pipeline`, 2 do pipeline de exemplo. Fora da suíte: 332 (inalterado) |
 | 18/11/2026 (piloto BCCD) | 293 | +1 do relatório (`completed_inferences`). Fora da suíte: `experiments/e2e` 107 (+1 `draw_ground_truth`, +1 `completed_inferences`) |
 
 ## Casos cobertos nos componentes recentes
@@ -93,13 +117,15 @@ A contagem por arquivo está em [status](status.md#resultados-de-testes-por-arqu
   - prompt vazio, resposta que não é texto e falha de inferência não geram saída;
   - integração com arquivos reais.
 
+- **Pipeline:** cada inconsistência da VISRES-305 (IDs duplicados ou vazios, dependência externa, ciclo, autodependência, dependência repetida, nenhuma etapa), coleções mutáveis recusadas, imutabilidade e pipeline de exemplo aceito. Desde 01/12/2026, os erros são `ValidationError`, conferidos por `loc` e `type`, e há testes de `dict` no lugar de instâncias. Também desde 01/12/2026 não há finalização (ADR 015), e os testes cobrem várias etapas terminais e declaração fora da ordem topológica. Detalhes em [pipeline](pipeline.md#testes-verificados-em-01122026).
+
 - **Contagem de classes:** modos genérico, restrito e `[]`; zeros; exclusões; zero detecções; confiança não filtrada; nomes não normalizados; detecções preservadas; entradas inválidas sem saída; ida e volta e revalidação do JSON. Detalhes em [contagem](component-class-counting.md#testes-verificados-em-23112026) e [artefato](artifact-class-count.md#testes-verificados-em-23112026).
 
 ## Comandos
 
 ```bash
-uv run ruff check .
-uv run ruff format --check .
+ruff_files | xargs uv run ruff check            # função ruff_files no CLAUDE.md
+ruff_files | xargs uv run ruff format --check
 uv run python -m pytest -q -rs
 DETECTION_MODEL_PATH="/caminho/best.onnx" \
 DETECTION_IMAGE_PATH="/caminho/exemplo.jpg" \

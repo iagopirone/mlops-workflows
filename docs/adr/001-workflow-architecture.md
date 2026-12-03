@@ -431,3 +431,29 @@ Também há uma diferença entre o diagrama antigo e o contrato Python atual: o 
 4. Diferenciar etapas já implementadas dos módulos somente conceituais.
 
 Origem: `docs/ADR-001-workflow-architecture.md` do snapshot `666fbb5`.
+
+## Nota de 26/11/2026: `Step` e `Pipeline` implementados (VISRES-305)
+
+O texto original acima continua sem alterações. `Step` e `Pipeline` saíram de `domain.py` e foram para `mlops_workflows/pipeline/`, imutáveis e validados na criação ([ADR 012](012-pipeline-structure-validation.md), [pipeline e etapas](../references/pipeline.md)).
+
+**Diferenças em relação ao diagrama de classes:**
+- `Step.depends_on` guarda os identificadores das etapas, não objetos `Step`;
+- o `Pipeline` guarda a finalização num campo próprio (`finalization`).
+
+**O que a validação cobre agora:**
+- a finalização como última etapa: nenhuma etapa depende dela, e todas têm caminho até ela (seção 4);
+- dependências que não podem ser atendidas: ciclos e dependências externas são recusados antes de qualquer execução (seção 5).
+
+**Continuam em aberto (seção 6):**
+- as multiplicidades de entradas e saídas;
+- a ligação entre a saída de uma etapa e a entrada de outra;
+- o orquestrador (`StepSelector`, `WorkflowRunner` etc.), que segue como esqueleto.
+
+## Nota de 01/12/2026: sem etapa de finalização (ADR 015)
+
+O texto original acima, incluindo os diagramas e as notas anteriores, continua sem alterações. Por decisão do usuário ([ADR 015](015-terminal-steps-without-finalization.md)):
+
+- **O "componente de finalização" deixa de ser um elemento especial da arquitetura.** O `Pipeline` não tem mais o campo `finalization`, e todas as etapas têm a mesma estrutura. Se houver uma etapa que organiza e envia os resultados, ela é uma etapa comum.
+- **Etapas terminais:** são as etapas sem dependentes. Pode haver uma ou várias, sem marcação.
+- **Conclusão (seções 4 e 6, passos 9 e 10 da sequência):** o workflow termina com sucesso quando **todas** as etapas do pipeline foram concluídas com sucesso. O `WorkflowRunner` acompanha esse estado. A frase "a finalização executa necessariamente por último" deixa de valer. A distinção entre conclusão, etapas em andamento e bloqueio continua a cargo do `WorkflowRunner`, porque o retorno vazio do `StepSelector` não basta.
+- **A nota de 26/11/2026** sobre "a finalização como última etapa: nenhuma etapa depende dela, e todas têm caminho até ela" foi substituída. Essas regras foram removidas da validação.

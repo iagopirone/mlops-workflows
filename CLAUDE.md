@@ -15,6 +15,7 @@
 - Não instale dependências, não baixe pesos de modelos e não altere versões do ambiente sem aprovação.
 - Não modifique componentes que já funcionam (YOLO, `ObjectDetectionComponent`, `DetectionVisualizationComponent`) sem justificativa aprovada.
 - Respeite SOLID (especialmente SRP, OCP e DIP), KISS, YAGNI e injeção de dependências pelo construtor. Não crie abstrações por antecipação.
+- **Use o Pydantic para validar dados, em vez de verificações manuais.** Modele estruturas como `BaseModel` com `ConfigDict(strict=True, extra="forbid")`, `Field` (restrições como `min_length`) e validadores (`field_validator`, `model_validator`). Não escreva `isinstance`, `if ...: raise TypeError` ou checagens de tipo e formato que o Pydantic já faz. Validação manual só para regras que o Pydantic não expressa, e uma exceção a esta regra precisa ser justificada num ADR.
 - **Nunca invente** coordenadas, classes ou valores de confiança para preencher `DetectionContent`.
 - Código, nomes, comentários e docstrings em **inglês**. Explicações ao desenvolvedor e documentação em **português**.
 
@@ -31,8 +32,16 @@
 
 ```bash
 uv run python scripts/okf_lint.py   # estrutura, frontmatter, índices e links de docs/
-uv run ruff check .
-uv run ruff format --check .      # também verifica blocos de código Python dentro dos .md
+# Ruff: arquivos versionados (inclusive experiments/) + novos fora de experiments/.
+# Arquivos de terceiros não versionados em experiments/ ficam de fora (decisão de 27/11/2026);
+# código novo em experiments/ precisa ser versionado para entrar na verificação.
+ruff_files() {
+  { git ls-files -- '*.py' '*.md'
+    git ls-files --others --exclude-standard -- '*.py' '*.md' | grep -v '^experiments/'
+  } | sort -u | while read -r f; do [ -f "$f" ] && echo "$f"; done
+}
+ruff_files | xargs uv run ruff check
+ruff_files | xargs uv run ruff format --check   # também verifica blocos Python dentro dos .md
 uv run python -m pytest -q -rs
 uv run python -m pytest -q -rs experiments/mirage/tests experiments/e2e/tests experiments/florence2/tests experiments/qwen3vl/tests   # fora de testpaths
 # Modelos reais nos testes de experiments/e2e exigem também E2E_ALLOW_REAL_MODELS=1 (autorização explícita).
@@ -42,6 +51,8 @@ DETECTION_MODEL_PATH=/caminho/best.onnx DETECTION_IMAGE_PATH=/caminho/imagem.jpg
 ```
 
 Relate os resultados reais. Nunca declare testes como aprovados sem tê-los executado.
+
+Antes de entregar, confira também o estado do Git, o staging, o diff e os arquivos novos não versionados (que o diff não alcança), e separe os problemas preexistentes dos introduzidos pela tarefa. Os comandos estão em `docs/playbooks/test-locally.md` ("Conferir o Git antes da entrega").
 
 ## Documentação contínua (obrigatória)
 
