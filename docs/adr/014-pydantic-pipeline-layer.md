@@ -79,3 +79,12 @@ evidence_basis: [approved, verified]
 
 - O [ADR 015](015-terminal-steps-without-finalization.md) removeu `finalization` do `Pipeline`. As menções a `finalization` nos itens 6 e 7 ficam como registro histórico.
 - A configuração Pydantic, o `InstanceOf` em `steps` e os tipos de erro continuam como decididos aqui. Agora o campo `finalization` é recusado como campo desconhecido (`extra_forbidden`).
+
+## Atualização de 01/12/2026 (VISRES-308: `StepSelector`)
+
+Registrada junto com a VISRES-308, porque o `StepSelector` faz parte daquela tarefa. Decisão aprovada pelo usuário em 01/12/2026, no mesmo pedido do item 1:
+
+- **Substitui também** o item 10 do [ADR 013](013-step-selection.md) (tipos verificados com `TypeError`).
+- **Contexto:** o `StepSelector._check_types` conferia os tipos com `isinstance` e `TypeError`, conforme o item 10 do ADR 013.
+- **Decisão (item 3 deste ADR):** `_check_types` é removido, e `execute` usa `@validate_call(config=ConfigDict(strict=True))` com `InstanceOf[Pipeline]` e `list[InstanceOf[Step]]`. As etapas recebidas são as próprias instâncias, sem cópia, como a comparação por identidade exige. `InvalidExecutionStateError` continua para as regras do andamento. Elas rodam no corpo do método, fora de validadores, e não são embrulhadas.
+- **Consequência:** nos erros do `validate_call`, o `loc` é posicional e conta `self` como argumento 0, então `pipeline` é 1, `started_steps` é 2 e `completed_steps` é 3.

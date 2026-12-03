@@ -7,7 +7,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from mlops_workflows.artifacts.interface import ArtifactReference
 from mlops_workflows.components.interface import Component
 from mlops_workflows.pipeline.pipeline import Pipeline
-from mlops_workflows.pipeline.step import Step
 
 
 class Event(BaseModel):
@@ -27,17 +26,6 @@ class PipelineRepository(ABC):
     @abstractmethod
     def get_by_id(self, pipeline_id: str) -> Pipeline:
         """Find a pipeline by its identifier."""
-        raise NotImplementedError
-
-
-class StepSelector:
-    def execute(
-        self,
-        pipeline: Pipeline,
-        started_steps: list[Step],
-        completed_steps: list[Step],
-    ) -> list[Step]:
-        """Select unstarted steps whose dependencies are completed."""
         raise NotImplementedError
 
 

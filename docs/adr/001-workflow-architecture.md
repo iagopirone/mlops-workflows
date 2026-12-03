@@ -449,6 +449,17 @@ O texto original acima continua sem alterações. `Step` e `Pipeline` saíram de
 - a ligação entre a saída de uma etapa e a entrada de outra;
 - o orquestrador (`StepSelector`, `WorkflowRunner` etc.), que segue como esqueleto.
 
+## Nota de 30/11/2026: `StepSelector` implementado (VISRES-308)
+
+O texto original acima, incluindo o diagrama de classes e as notas anteriores, continua sem alterações. O `StepSelector` saiu de `domain.py` e foi para `mlops_workflows/step_selector/` ([ADR 013](013-step-selection.md), [seleção de etapas](../references/step-selector.md)).
+
+**Diferenças em relação ao texto original:**
+- o contrato implementado é o da sequência, `execute(pipeline, started_steps, completed_steps) -> list[Step]`. O diagrama de classes ainda mostra `execute(pipeline)`; essa divergência, listada na seção 6, fica resolvida a favor da sequência;
+- `started_steps` é cumulativo: a etapa continua nele depois de concluída, como no passo 5 da sequência;
+- as etapas recebidas precisam ser as próprias instâncias do pipeline (identidade). Na coordenação remota, o runner terá de mapear os nomes recebidos nas mensagens para essas instâncias.
+
+**Continuam em aberto:** `ComponentExecutor`, `WorkflowRunner` e `PipelineSelector` seguem como esqueletos; detectar falha e bloqueio a partir do retorno vazio do seletor é papel do `WorkflowRunner`.
+
 ## Nota de 01/12/2026: sem etapa de finalização (ADR 015)
 
 O texto original acima, incluindo os diagramas e as notas anteriores, continua sem alterações. Por decisão do usuário ([ADR 015](015-terminal-steps-without-finalization.md)):

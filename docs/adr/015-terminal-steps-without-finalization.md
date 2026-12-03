@@ -79,3 +79,16 @@ evidence_basis: [approved, verified]
   - imutabilidade rasa;
   - busca recursiva de ciclos.
 - **Diagramas do ADR 001** (fluxo e sequência) continuam mostrando o componente de finalização e recebem uma nota de divergência, sem alterar o Mermaid original.
+
+## Atualização de 01/12/2026 (VISRES-308: `StepSelector`)
+
+Registrada junto com a VISRES-308. Decisão do usuário em 01/12/2026, no mesmo pedido dos itens 1–7:
+
+- **Substitui também** a ordem de `pipeline.all_steps` do item 7 do [ADR 013](013-step-selection.md), que passa a ser a de `pipeline.steps`.
+- **Contexto:** o `StepSelector` dependia de `all_steps` (`(*steps, finalization)`) para percorrer as etapas.
+- **Decisão (item 6 deste ADR):** o `StepSelector` troca `pipeline.all_steps` por `pipeline.steps`. O resto não muda:
+  - continua com o `@validate_call` estrito e com a validação do andamento;
+  - seleciona as etapas não iniciadas com todas as dependências concluídas, na ordem de declaração;
+  - devolve as próprias instâncias do pipeline;
+  - não trata etapas terminais de forma especial e não decide a conclusão do workflow (item 9).
+- **Por quê:** o seletor passa a percorrer uma única tupla. Detalhes em [seleção de etapas](../references/step-selector.md) e no diagrama [arquitetura atual do pipeline](../diagrams/pipeline-architecture.md).

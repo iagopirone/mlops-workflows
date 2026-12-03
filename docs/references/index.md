@@ -31,6 +31,7 @@ Documentos vivos: contratos, componentes, artefatos, estado e regras. O código 
 * [Estrutura do repositório](repository-structure.md) - Mapa real dos diretórios e módulos no checkout local.
 * [Referências de código e documentação](resources.md) - Relação de fontes úteis para manutenção dos conceitos e guias.
 * [Riscos e decisões em aberto](risks-and-open-questions.md) - Riscos técnicos da integração e perguntas pendentes.
+* [Seleção de etapas](step-selector.md) - StepSelector em mlops_workflows/step_selector/ — contrato, algoritmo, regras do andamento, erros, limitações e testes.
 * [Inventário de implementação e pendências](status.md) - Distingue o que foi verificado no código, o que foi aprovado, o que é hipótese e o que está planejado.
 * [Testes automatizados](test-suite.md) - Suítes, organização, comandos e resultados reais.
 * [Ferramentas de desenvolvimento](tooling.md) - Python, uv, Ruff, pytest, pre-commit e práticas de versionamento.

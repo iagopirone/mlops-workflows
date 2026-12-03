@@ -4,6 +4,17 @@ Entradas da mais recente para a mais antiga. Datas absolutas. Formato e regras e
 
 ## 2026-12-01
 
+**VISRES-308 — `StepSelector` versionado em PR empilhado sobre o #12** (autorizado pelo usuário; nenhum merge)
+
+- **Branch `feature/selecao-etapas`:** avançada por fast-forward até a ponta do #12. Recebeu um commit de código e um de documentação, e o PR novo tem base `feature/estrutura-pipeline`.
+- **Código:** `mlops_workflows/step_selector/`, `tests/unit/step_selector/` e a remoção do esqueleto `StepSelector` em `domain.py`.
+- **Adaptações de 01/12/2026:**
+  - `@validate_call` estrito com `InstanceOf` no lugar de `_check_types` (ADR 014, seção de atualização);
+  - `pipeline.steps` no lugar de `all_steps`, sem tratamento especial das etapas terminais e sem lógica de conclusão (ADR 015, seção de atualização);
+  - 32 testes, inclusive várias etapas terminais, ramo concluído com outro pendente e declaração fora da ordem topológica.
+- **Documentação:** [ADR 013](adr/013-step-selection.md); [seleção de etapas](references/step-selector.md); seção do `StepSelector` em `contracts.md`; diagrama [arquitetura atual do pipeline](diagrams/pipeline-architecture.md) (o Mermaid não foi renderizado localmente); nota de 30/11/2026 no ADR 001 e no modelo de classes; `transitional-mechanisms.md`.
+- **Verificação:** suíte principal **432 passed, 1 skipped**; Ruff (`ruff_files`) e `okf_lint` OK. O estado final das duas branches foi conferido contra o estado local aprovado.
+
 **VISRES-305 — revisão do `Pipeline` versionada no PR #12** (autorizada pelo usuário; nenhum merge, rebase ou force-push)
 
 - **Commits novos no PR #12**, sem reescrever o histórico: um commit de processo (`CLAUDE.md` e playbooks), um de código (`Step`, `Pipeline` e testes) e um de documentação.
@@ -26,6 +37,20 @@ Entradas da mais recente para a mais antiga. Datas absolutas. Formato e regras e
 - **Testes:** `tests/unit/pipeline/` com 43 passed. Suíte principal no estado do PR #12: **400 passed, 1 skipped**. Sem modelos reais.
 - **Documentação:** ADRs 014 e 015; seções de atualização no ADR 012 e nota no ADR 001, sem apagar o texto anterior; notas de divergência nos diagramas do ADR 001, sem alterar o Mermaid; `pipeline.md`, `contracts.md` (`Step`/`Pipeline`), invariantes (I6), `test-suite.md`, `status.md`, `provenance.md`, `repository-structure.md`, índices e handoff.
 - **Fora deste PR:** o `StepSelector` (VISRES-308) vem num PR empilhado sobre o #12.
+
+## 2026-11-30
+
+**VISRES-308 — `StepSelector` em pasta própria** (plano aprovado pelo usuário com três ajustes; não commitado, aguardando revisão)
+
+- **Branch:** `feature/selecao-etapas`, criada com autorização a partir de `feature/estrutura-pipeline` (`54a8bb4`, PR #12). O `experiments/` não versionado foi preservado.
+- **Código novo:** `mlops_workflows/step_selector/{__init__,step_selector,invalid_execution_state_error}.py`. `StepSelector.execute(pipeline, started_steps, completed_steps)` devolve as etapas não iniciadas com todas as dependências concluídas, na ordem de `all_steps`. Não guarda estado e não executa nada.
+- **Alterado:** `mlops_workflows/domain.py` perdeu o esqueleto `StepSelector` e o import de `Step`, que ficou sem uso. Nenhum componente existente mudou.
+- **Decisões** ([ADR 013](adr/013-step-selection.md), aceito): seleção por `step_name`; etapas recebidas comparadas por **identidade** com as do pipeline (ajuste 1 do usuário, com a limitação para execução distribuída documentada); `started_steps` cumulativo; validação estrita com `InvalidExecutionStateError(ValueError)`; `TypeError` também para `started_steps`/`completed_steps` que não sejam `list` (ajuste 3); finalização sem tratamento especial.
+- **Testes:** `tests/unit/step_selector/` com `PlaceholderComponent` local no `conftest.py` (ajuste 2: o de `tests/unit/pipeline/` não foi movido). 29 passed. Suíte principal **423 passed, 1 skipped** (o skip é o YOLO real). Sem modelos reais. Os testes dos experimentos não existem nesta branch (ficam nos PRs #9–#11): o comando não coletou nenhum teste.
+- **Ajustes da revisão do código** (pedidos pelo usuário): a mensagem de etapa estranha ao pipeline lista cada nome uma vez só, na ordem da primeira ocorrência (antes, `detect, detect` quando a etapa estava nas duas listas), com um teste novo; `test_leaves_inputs_unchanged` passou a conferir com `is` que os itens das listas continuam os mesmos objetos. Agora **30 passed** no seletor e **424 passed, 1 skipped** na suíte principal.
+- **Ruff:** `ruff format` ajustou uma linha do `step_selector.py`; depois, `ruff check` e `ruff format --check` OK nos arquivos versionados e novos. `okf_lint` OK.
+- **Documentação:** nova [seleção de etapas](references/step-selector.md); nota de 30/11/2026 no [ADR 001](adr/001-workflow-architecture.md), sem alterar o texto original; nova seção do `StepSelector` em `contracts.md`; nota de divergência em `diagrams/class-model.md`, sem alterar o Mermaid; atualizados `pipeline.md` (inclusive a frase desatualizada que dizia que a VISRES-305 não estava commitada), `status.md`, `test-suite.md`, `repository-structure.md`, `transitional-mechanisms.md`, `provenance.md`, índices e este handoff.
+- **Jira:** VISRES-308 lida em 30/11/2026; status não alterado.
 
 ## 2026-11-27
 
