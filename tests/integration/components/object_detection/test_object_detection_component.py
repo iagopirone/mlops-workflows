@@ -18,6 +18,7 @@ from mlops_workflows.components.object_detection.object_detection_component impo
 )
 
 
+@pytest.mark.real_model
 def test_object_detection_component_with_real_model(tmp_path):
     """Run object detection through the complete artifact workflow."""
     model_path = os.environ.get("DETECTION_MODEL_PATH")

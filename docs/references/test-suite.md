@@ -25,15 +25,41 @@ sources:
 - **`tests/unit/`:** classes e métodos isolados (Pydantic, arquivos, caixas, erros), com simuladores (`Fake*`) no lugar dos modelos.
 - **`tests/integration/`:** artefatos com arquivos reais (`tmp_path`) e componentes encadeados.
 - **Teste com ONNX real:** pulado se `DETECTION_MODEL_PATH` e `DETECTION_IMAGE_PATH` não estiverem definidas.
+- **Marcador `real_model` (04/12/2026, decisão do usuário):** registrado em `pyproject.toml` e aplicado aos testes que usam um modelo real (o do detector, em `tests/integration/components/object_detection/`, e o do fluxo pelo runner, `tests/integration/workflow_runner/test_real_detection_flow.py`). Eles continuam opcionais, em CPU e sem downloads. `-m real_model` roda só esses testes; `-m "not real_model"` os exclui.
+- **Critério unidade × integração (04/12/2026):** vale o que a asserção verifica, não o uso de `tmp_path`. É **integração** quando depende da colaboração real com outro elemento (o formato efetivamente gravado ou lido no disco, inclusive erros reais do sistema ou do decodificador; dois ou mais componentes ou camadas; um runtime de modelo real). É **unidade** quando verifica uma regra da própria classe, com o recurso simulado ou usado só como preparação. Um componente isolado com arquivos em disco e modelo simulado continua unitário. Detalhes e análise individual no [plano](../plans/2026-12-04-plan-integration-tests.md#4-critério-de-classificação-r1).
+- **Fluxos pelo `WorkflowRunner`:** `tests/integration/workflow_runner/conftest.py` expõe como fixtures o `FakeDetector`, o salvamento da imagem e o construtor do pipeline `detect → (visualize, count)`.
 - **Artefatos (19/11/2026, decisão do usuário):** os testes espelham a separação do código. Para cada `<tipo>`, há `test_<tipo>_content.py` (validação de `data` e `dematerialize()`) e `test_<tipo>_reference.py` (validação da referência e `materialize()`), em `tests/unit/artifacts/<tipo>/` e, quando há arquivo real, em `tests/integration/artifacts/<tipo>/`. Testes de ida e volta (`dematerialize` → `materialize`) ficam no arquivo de **reference**. Modelos com arquivo próprio também têm teste próprio: `detection/test_detection.py` (`Detection`) e `report/test_execution_report.py` (`ExecutionReport`).
 - **Dados de exemplo compartilhados:** quando dois arquivos da mesma pasta precisam dos mesmos objetos de exemplo, eles ficam num `conftest.py` dessa pasta e são expostos como fixtures (sem `__init__.py`, os testes não importam módulos irmãos). Exemplo: `tests/unit/artifacts/report/conftest.py` fornece `make_run`, `make_evaluation` e `make_report` (fábricas que devolvem objetos válidos e aceitam só os campos que o teste muda) e `yolo_model`, `qwen_model`, `passed_checks` e `sha256`.
 - **Configuração:** `pyproject.toml` define `testpaths = ["tests"]` e `--import-mode=importlib`; não há `__init__.py` nos testes.
 - **`tests/unit/scripts/`** (18/11/2026): testes do validador `scripts/okf_lint.py`. Um deles (`test_real_docs_bundle_is_valid`) valida o `docs/` real, então **uma documentação quebrada (link, índice ou frontmatter) faz a suíte falhar**.
 - **Regra:** nunca carregar o MIRAGE em testes automatizados. Um teste real futuro deverá ser pulado quando não estiver configurado, como o do ONNX.
 
+## Resultados verificados em 04/12/2026 (testes de integração do fluxo pelo runner)
+
+Branch `test/integracao-workflow` (a partir de `e17aa11`), sem commit. [Plano aprovado](../plans/2026-12-04-plan-integration-tests.md). Comandos com `UV_NO_CACHE=1` (sandbox). Nenhum código de produção foi alterado.
+
+| Execução | Resultado |
+|---|---|
+| `uv run python -m pytest -q -rs` (sem ONNX) | **448 passed, 2 skipped** (os dois testes `real_model`) |
+| `uv run --offline --no-sync python -m pytest -q -rs -m real_model`, com `DETECTION_MODEL_PATH` e `DETECTION_IMAGE_PATH` (`best.onnx` e `BloodImage_00236.jpg`, locais) | **2 passed, 448 deselected** |
+| A suíte inteira com as mesmas variáveis (`--offline --no-sync`) | **450 passed**, nenhum pulado |
+| Testes de `experiments/` (mirage, e2e, florence2, qwen3vl) | **332 passed, 1 skipped** (o skip exige `E2E_ALLOW_REAL_MODELS=1`, não autorizado) |
+| `uv run ruff check mlops_workflows tests scripts examples docs` | OK |
+| `uv run ruff format --check mlops_workflows tests scripts examples docs` | OK (188 arquivos), depois de juntar duas assinaturas à mão |
+| `uv run python scripts/okf_lint.py`; `git diff --check` | OK |
+
+**Novos (14 testes, de 436 para 450: 13 determinísticos e 1 `real_model`; mais 1 arquivo de fixtures):**
+- `tests/integration/workflow_runner/conftest.py`: `FakeDetector` (com detecções configuráveis), imagem de exemplo e construtor do pipeline, antes locais em `test_detection_flow.py`;
+- `test_text_flow.py` (2): T1, VQA simulado → parser → (visualização, contagem); T2, resposta inválida para no `parse`, mantém `answer.txt` e não grava nada depois;
+- `test_artifact_passing.py` (3): T3, referências iguais em instâncias diferentes ligam as etapas; T4, entradas na ordem errada só falham na execução (`ValueError`), depois de `detect` gravar; T5, entrada que nenhuma etapa produz (`FileNotFoundError`);
+- `test_failures_and_reruns.py` (4): T6, falha em `visualize` (diretório no lugar do arquivo, `OSError`) impede `count`; T7a, repetibilidade (mesmos bytes); T7b, depois de trocar a imagem de entrada, os três arquivos mudam e correspondem à nova entrada (é este teste que comprova a sobrescrita; o T7a sozinho não comprova); T8, reexecução que falha em `detect` deixa as saídas antigas;
+- `test_detection_flow.py` (+2, 6 no total): T9, zero detecções (imagem anotada igual à original, contagens zeradas); T11, entrada JPEG (formato e quantidade, não pixels). T9b: o teste de saída divergente em `count` confere também `annotated.png`;
+- `test_real_detection_flow.py` (1, `real_model`): T10, o YOLO real pelo runner, comparado byte a byte com o encadeamento manual dos mesmos componentes;
+- `tests/integration/examples/test_demo_class_counting.py` (2): T12, `python -m examples.demo_class_counting --detections` com e sem `--classes`, sobre um JSON gravado pelo teste.
+
 ## Resultados verificados em 04/12/2026 (`Step.execute()` e `WorkflowRunner`, ADR 016)
 
-Branch `feature/workflow-runner`, sem commit. Comandos com `UV_NO_CACHE=1` (sandbox).
+Branch `feature/workflow-runner`, commit `e17aa11` (PR #16). Comandos com `UV_NO_CACHE=1` (sandbox).
 
 | Execução | Resultado |
 |---|---|
@@ -161,6 +187,7 @@ A contagem por arquivo está em [status](status.md#resultados-de-testes-por-arqu
 | 18/11/2026 (noite, Qwen3-VL) | 287 | Suíte principal inalterada. Fora da suíte: +26 de `experiments/qwen3vl` |
 | 18/11/2026 (Fase 1 BCCD) | 292 | +5 do relatório (Qwen, avaliação). Fora da suíte: `experiments/mirage` 168 (+84, pareamento ótimo), `experiments/e2e` 105 (+19), `experiments/qwen3vl` 39 |
 | 23/11/2026 | 357 | +48 da contagem de classes: 24 do artefato `class_count`, 22 do `ClassCountingComponent`, 2 de integração. Fora da suíte: 332 (inalterado) |
+| 04/12/2026 (manhã) | 450 | +14 de integração (T1–T12): 13 determinísticos e 1 com o YOLO real (`real_model`); 448 passed + 2 skipped sem ONNX. Fora da suíte: 332 + 1 skipped (inalterado) |
 | 04/12/2026 | 436 | ADR 016: −32 do `StepSelector`, +13 de `Step.execute()`, +18 do `WorkflowRunner`, +4 de integração do runner (435 passed + 1 skipped sem ONNX). Fora da suíte: 332 + 1 skipped (inalterado) |
 | 01/12/2026 (noite) | 432 | +1 de `Pipeline` (ramos independentes) |
 | 01/12/2026 (tarde) | 431 | Etapas terminais (ADR 015): `test_pipeline.py` reescrito (21, mesmo total), +2 no `StepSelector` (32) |
@@ -200,6 +227,8 @@ uv run python -m pytest -q -rs
 DETECTION_MODEL_PATH="/caminho/best.onnx" \
 DETECTION_IMAGE_PATH="/caminho/exemplo.jpg" \
 uv run python -m pytest -q -rs
+uv run python -m pytest -q -rs -m real_model       # só os testes com modelo real
+uv run python -m pytest -q -rs -m "not real_model" # exclui os testes com modelo real
 ```
 
 - **Parser de texto e componente:** só JSON; `[]` versus resposta malformada; três convenções de coordenadas; números não finitos; ordem e limites; rejeição total; `conf=None`; nenhum arquivo parcial. Detalhes em [interpretação](component-text-detection-parsing.md#testes-verificados-em-17112026).
