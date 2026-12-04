@@ -28,6 +28,13 @@ sources:
 
 Página para apresentar ao time o que foi construído até 02/12/2026, como as camadas se ligam e o que falta para a orquestração completa. Os detalhes de cada camada ficam nas páginas de referência; os diagramas anteriores continuam válidos para o seu recorte (veja [relação com os outros diagramas](#relação-com-os-outros-diagramas)).
 
+> **Atualização de 04/12/2026 ([ADR 016](../adr/016-step-execution-and-workflow-runner.md)).** A camada de orquestração mudou:
+> - o `StepSelector` e o `ComponentExecutor` foram **removidos**;
+> - o `Step` ganhou `execute()`, que chama `prepare()` e `execute()` do componente e confere as saídas;
+> - o `WorkflowRunner` foi **implementado**: seleciona as etapas prontas, executa uma por vez, para na primeira falha e confere a conclusão.
+>
+> O código está na branch `feature/workflow-runner`, **ainda sem commit nem PR**; nos diagramas, ele aparece em azul com a etiqueta `feature/workflow-runner`. Os diagramas 1 e 2, as respostas 4, 7 e 8, a evolução, o que falta, a decisão pendente 4 e as divergências foram ajustados. O resto da página, incluindo o estado de integração dos PRs, continua como conferido em 02/12/2026; depois disso, os PRs #12 e #13 foram mesclados na `rc` (conferido no `git fetch` de 04/12/2026).
+
 ## Como ler os diagramas
 
 Cada peça tem **um** de quatro estados. Eles foram conferidos no código e no Git em 02/12/2026.
@@ -51,19 +58,15 @@ flowchart TB
         direction LR
         PS["PipelineSelector<br/>não implementado"]
         REPO["PipelineRepository<br/>interface na rc · sem implementação"]
-        WR["WorkflowRunner<br/>não implementado"]
-        SS["StepSelector<br/>devolve as etapas prontas<br/>PR #13"]
-        CE["ComponentExecutor<br/>chamará prepare → execute<br/>dos componentes · não implementado"]
+        WR["WorkflowRunner<br/>seleciona e executa as etapas<br/>confere a conclusão<br/>feature/workflow-runner"]
         PS -.->|"busca o pipeline"| REPO
         PS -.->|"inicia"| WR
-        WR -.->|"consulta"| SS
-        WR -.->|"executa etapa"| CE
     end
 
     subgraph EST["③ Estrutura do pipeline — o que executar"]
         direction LR
         PL["Pipeline<br/>valida nomes, dependências e ciclos<br/>PR #12"]
-        ST["Step<br/>componente + depends_on + artefatos<br/>PR #12"]
+        ST["Step<br/>componente + depends_on + artefatos<br/>PR #12 · execute() em feature/workflow-runner"]
         PL -->|"1..* etapas"| ST
     end
 
@@ -85,15 +88,15 @@ flowchart TB
     subgraph LEG["Legenda"]
         direction TB
         L1["integrado à rc"]
-        L2["PR aberto"]
+        L2["PR aberto ou branch sem PR"]
         L3["experimental"]
         L4["não implementado"]
         L5["seta contínua: existe · tracejada: planejada"]
     end
 
     EV -.->|"pipeline_id"| ORQ
-    ORQ -->|"StepSelector lê o Pipeline"| EST
-    EST -->|"cada Step guarda um Component"| PROC
+    ORQ -->|"WorkflowRunner chama Step.execute()"| EST
+    EST -->|"Step.execute() chama prepare → execute"| PROC
     PROC -->|"prepare lê · execute grava"| ART
     ART ~~~ LEG
 
@@ -104,9 +107,9 @@ flowchart TB
     classDef note fill:#ffffff,stroke:#bbbbbb,color:#333333
 
     class EV,DET,AR,FS,L1 rc
-    class PL,ST,SS,VIS,CNT,L2 pr
+    class PL,ST,WR,VIS,CNT,L2 pr
     class VQA,L3 exp
-    class PS,REPO,WR,CE,L4 todo
+    class PS,REPO,L4 todo
     class L5 note
 ```
 
@@ -115,7 +118,7 @@ flowchart TB
 1. **Artefatos** são os dados que circulam: uma referência (`name`, `location`) e um conteúdo (`data`). `materialize()` lê o arquivo; `dematerialize()` grava. **A persistência é só isso:** cada tipo de artefato lê e grava o seu próprio arquivo local. Não existe camada de armazenamento separada nem armazenamento remoto.
 2. **Componentes** transformam artefatos: `prepare()` lê as referências, `execute()` processa, grava a saída e devolve a referência dela. Os modelos entram injetados no construtor (`ObjectDetector`, `VisualQuestionAnswerer`).
 3. **Estrutura do pipeline:** um `Step` diz qual componente usar, de quais etapas depende e quais artefatos usa. O `Pipeline` reúne as etapas e recusa estruturas inválidas na criação.
-4. **Orquestração:** o `StepSelector` já responde "quais etapas podem começar agora?". Quem vai fazer a pergunta, executar as etapas e decidir quando o trabalho acabou (`WorkflowRunner`, `ComponentExecutor`, `PipelineSelector`) ainda não existe.
+4. **Orquestração:** desde 04/12/2026, o `WorkflowRunner` escolhe as etapas prontas, executa cada uma com `Step.execute()` e decide quando o trabalho acabou (branch `feature/workflow-runner`). Quem recebe o pedido e busca o pipeline (`PipelineSelector`, `PipelineRepository`) ainda não existe.
 
 ## Demonstração prática — o que já roda hoje
 
@@ -148,7 +151,7 @@ flowchart LR
 ```
 
 - **Verificado em 02/12/2026** com o modelo YOLO real (`best.onnx`) e a imagem `BloodImage_00236.jpg` do BCCD: **17 detecções** (15 RBC, 1 WBC, 1 plaqueta), `detections.json`, `class_counts.json` e `annotated.png` gravados em disco. A imagem anotada foi conferida visualmente. A saída ficou fora do repositório.
-- **Cada componente foi chamado à mão**, com `prepare()` e `execute()` em sequência, e as referências foram passadas de um componente para o outro pelo script. **Esse encadeamento ainda não é executado automaticamente pelo `WorkflowRunner`.**
+- **Cada componente foi chamado à mão**, com `prepare()` e `execute()` em sequência, e as referências foram passadas de um componente para o outro pelo script. **Esse encadeamento ainda não é executado automaticamente pelo `WorkflowRunner`.** Atualização de 04/12/2026: o runner já executa esse grafo, com componentes reais e o `FakeDetector`, em `tests/integration/workflow_runner/test_detection_flow.py`, e produz os mesmos arquivos do encadeamento manual. A demonstração com o YOLO real continua manual.
 - O mesmo grafo (detectar → visualizar e contar) está declarado como `Pipeline` em `tests/unit/pipeline/test_example_pipeline.py`, mas lá ele **só é construído e validado**; nenhum componente é executado.
 - **Onde roda:** a visualização (PR #7) e a contagem (PR #8) ainda não estão na `rc`. A demonstração precisa de uma branch que contenha a pilha de PRs, como `feature/contagem-classes` ou as que estão acima dela (por exemplo `feature/selecao-etapas`).
 - `examples/demo_detection.py` desenha as caixas por conta própria e **não** usa o `DetectionVisualizationComponent`. Por isso a visualização da demonstração é feita pelo trecho Python abaixo.
@@ -189,14 +192,14 @@ print(component.execute(component.prepare([image, detections])))
 3. **Componentes (40 s).** Interface única `prepare` → `execute`. O modelo é injetado, então trocar o YOLO por outro detector não muda o componente. Mostre que visualização e contagem só consomem o JSON de detecções.
 4. **Abra a demonstração.** Rode os comandos acima e mostre `detections.json`, `class_counts.json` e `annotated.png`. Reforce: **foi encadeado à mão**.
 5. **Estrutura do pipeline (40 s), volte ao diagrama 1.** O mesmo encadeamento escrito como dados: três `Step`, com `visualize` e `count` dependendo de `detect`. O `Pipeline` recusa nomes repetidos, dependências inexistentes e ciclos. Não há etapa de finalização: `visualize` e `count` são as etapas terminais.
-6. **StepSelector (30 s).** Dado o andamento, devolve as etapas prontas. Use a tabela de [andamento do exemplo](pipeline-architecture.md#andamento-do-exemplo).
-7. **O que falta (30 s), camada ④ (cinza).** `ComponentExecutor`, `WorkflowRunner`, `PipelineSelector` e uma implementação de `PipelineRepository`, além das [quatro decisões pendentes](#decisões-pendentes-para-o-time). Feche com o estado dos PRs: quase tudo que é azul ainda precisa ser revisado e mesclado.
+6. **WorkflowRunner (30 s).** Executa as etapas prontas, uma por vez, cada uma com `Step.execute()`; para na primeira falha e confere que todas concluíram. Use a [execução do exemplo](pipeline-architecture.md#execução-do-exemplo).
+7. **O que falta (30 s), camada ④ (cinza).** `PipelineSelector` e uma implementação de `PipelineRepository`, além das [quatro decisões pendentes](#decisões-pendentes-para-o-time). Feche com o estado dos PRs: quase tudo que é azul ainda precisa ser revisado e mesclado.
 
 O diagrama 2 fica de apoio para perguntas técnicas.
 
 ## Diagrama 2 — Relações entre as principais classes
 
-Fiel às assinaturas de `mlops_workflows/` em 02/12/2026. O estado de cada classe aparece na cor (mesma legenda do diagrama 1) e no estereótipo (`rc`, `PR n`, `experimental`, `esqueleto`); o estereótipo escreve `PR 12` sem `#`, que é um caractere especial nesse tipo de diagrama. Cada `*Reference` tem um `*Content` correspondente (por exemplo `ImageContent`), omitido para não poluir.
+Fiel às assinaturas de `mlops_workflows/` em 02/12/2026, com a orquestração atualizada em 04/12/2026 (ADR 016). O estado de cada classe aparece na cor (mesma legenda do diagrama 1) e no estereótipo (`rc`, `PR n`, `experimental`, `esqueleto`); o estereótipo escreve `PR 12` sem `#`, que é um caractere especial nesse tipo de diagrama. Cada `*Reference` tem um `*Content` correspondente (por exemplo `ImageContent`), omitido para não poluir.
 
 ```mermaid
 classDiagram
@@ -274,15 +277,12 @@ classDiagram
         depends_on: tuple[str, ...]
         input_artifacts: tuple[ArtifactReference, ...]
         output_artifacts: tuple[ArtifactReference, ...]
+        execute() list[ArtifactReference]
     }
     class Pipeline {
         <<BaseModel frozen · PR 12>>
         pipeline_id: str
         steps: tuple[Step, ...]
-    }
-    class StepSelector {
-        <<sem estado · PR 13>>
-        execute(pipeline, started_steps, completed_steps) list[Step]
     }
 
     class Event {
@@ -296,13 +296,9 @@ classDiagram
         <<interface · rc · sem implementação>>
         get_by_id(pipeline_id) Pipeline
     }
-    class ComponentExecutor {
-        <<esqueleto>>
-        execute(component, input_artifacts) list[ArtifactReference]
-    }
     class WorkflowRunner {
-        <<esqueleto>>
-        run(event, pipeline) None
+        <<sem estado · feature/workflow-runner>>
+        run(pipeline) None
     }
     class PipelineSelector {
         <<esqueleto>>
@@ -329,17 +325,14 @@ classDiagram
     Pipeline "1" *-- "1..*" Step : steps
     Step --> "1" Component : component
     Step --> "0..*" ArtifactReference : entradas e saídas
-    StepSelector ..> Pipeline : lê
-    StepSelector ..> Step : devolve as prontas
+    WorkflowRunner ..> Pipeline : lê as etapas
+    WorkflowRunner ..> Step : execute()
 
     Event --> ArtifactReference : sensor_data
     PipelineRepository ..> Pipeline : get_by_id
     PipelineSelector ..> Event : lê
     PipelineSelector ..> PipelineRepository : consultará
     PipelineSelector ..> WorkflowRunner : iniciará
-    WorkflowRunner ..> StepSelector : consultará
-    WorkflowRunner ..> ComponentExecutor : usará
-    ComponentExecutor ..> Component : chamará prepare e execute
 
     style ArtifactReference fill:#d4edda,stroke:#2e7d32,color:#1b3d20
     style ArtifactContent fill:#d4edda,stroke:#2e7d32,color:#1b3d20
@@ -356,13 +349,11 @@ classDiagram
     style ClassCountingComponent fill:#dbe9fb,stroke:#1f5fae,color:#0d2a4d
     style Step fill:#dbe9fb,stroke:#1f5fae,color:#0d2a4d
     style Pipeline fill:#dbe9fb,stroke:#1f5fae,color:#0d2a4d
-    style StepSelector fill:#dbe9fb,stroke:#1f5fae,color:#0d2a4d
+    style WorkflowRunner fill:#dbe9fb,stroke:#1f5fae,color:#0d2a4d
     style VisualQuestionAnswerer fill:#fde5c8,stroke:#c26a00,color:#4a2900
     style VisualQuestionAnsweringComponent fill:#fde5c8,stroke:#c26a00,color:#4a2900
     style TextDetectionParsingComponent fill:#fde5c8,stroke:#c26a00,color:#4a2900
     style PipelineRepository fill:#eeeeee,stroke:#888888,color:#444444,stroke-dasharray:5 4
-    style ComponentExecutor fill:#eeeeee,stroke:#888888,color:#444444,stroke-dasharray:5 4
-    style WorkflowRunner fill:#eeeeee,stroke:#888888,color:#444444,stroke-dasharray:5 4
     style PipelineSelector fill:#eeeeee,stroke:#888888,color:#444444,stroke-dasharray:5 4
 ```
 
@@ -373,14 +364,15 @@ Nas relações, os verbos no futuro ("consultará", "usará") indicam ligações
 1. **Como um Pipeline é definido.** `Pipeline(pipeline_id, steps)` é um modelo Pydantic estrito e imutável. Na criação ele recusa identificador vazio, pipeline sem etapas, nomes repetidos, dependências fora do pipeline e ciclos. A ordem de declaração é livre. Verificado (PR #12). Veja [pipeline](../references/pipeline.md).
 2. **Como Steps referenciam Components.** Cada `Step` guarda a **instância** de um `Component` já construída, com o modelo e o destino de saída (`output_reference`) injetados no construtor do componente. Verificado (PR #12).
 3. **Como as dependências são representadas.** `depends_on` é uma tupla com os **nomes** das etapas das quais esta depende, não objetos `Step` ([ADR 012](../adr/012-pipeline-structure-validation.md)). Verificado.
-4. **Como o StepSelector identifica etapas disponíveis.** `execute(pipeline, started_steps, completed_steps)` devolve as etapas ainda não iniciadas cujas dependências estão todas concluídas, na ordem de declaração. Ele não guarda estado, não executa nada e recusa andamento inconsistente com `InvalidExecutionStateError`. Verificado (PR #13). Veja [seleção de etapas](../references/step-selector.md).
+4. **Como as etapas disponíveis são identificadas.** O `WorkflowRunner` escolhe as etapas ainda não iniciadas cujas dependências estão todas concluídas, na ordem de declaração, com o andamento guardado em conjuntos locais de nomes. Verificado em 04/12/2026 (`feature/workflow-runner`). Até então, isso cabia ao `StepSelector` (PR #13), removido pelo [ADR 016](../adr/016-step-execution-and-workflow-runner.md). Veja [WorkflowRunner e execução das etapas](../references/workflow-runner.md).
 5. **Como os componentes consomem e produzem artefatos.** `prepare()` recebe referências e as materializa; `execute()` grava o resultado com `dematerialize()` e devolve a referência gravada. Hoje a passagem de uma etapa para a outra acontece porque a saída de uma e a entrada da outra são **a mesma referência** (o mesmo caminho em disco). Nada confere isso automaticamente. Verificado no código e na demonstração.
 6. **Como funciona a persistência.** Cada classe de conteúdo grava o seu formato no caminho de `location` (PNG/JPG com OpenCV, JSON com Pydantic ou `json`, texto UTF-8, vídeo com `cv2.VideoWriter`), criando as pastas que faltam. Cada referência lê do mesmo caminho e valida o conteúdo. Não há repositório de artefatos, versionamento nem armazenamento remoto. Verificado.
-7. **Como o futuro WorkflowRunner coordenará a execução.** **Proposta**, a partir do [ADR 001](../adr/001-workflow-architecture.md) e do [ADR 015](../adr/015-terminal-steps-without-finalization.md); os detalhes ficam para a VISRES-309:
-   - consultar o `StepSelector` com o andamento atual;
-   - marcar as etapas devolvidas como iniciadas e executá-las pelo `ComponentExecutor` (`prepare` → `execute`);
-   - marcar cada etapa como concluída ou com falha e repetir.
-8. **Como a conclusão será determinada sem um componente de finalização.** Pela regra registrada na docstring de `WorkflowRunner.run` ([ADR 015](../adr/015-terminal-steps-without-finalization.md), item 9): o workflow só termina com sucesso quando **todas** as etapas foram efetivamente concluídas, com andamento consistente e sem etapa pendente, em andamento ou com falha. Contar etapas concluídas não basta, e a lista vazia do `StepSelector` também não, porque ela aparece igualmente quando há etapas em andamento ou bloqueadas. Regra aprovada; implementação inexistente.
+7. **Como o WorkflowRunner coordena a execução.** Verificado em 04/12/2026 ([ADR 016](../adr/016-step-execution-and-workflow-runner.md)):
+   - escolhe as etapas prontas;
+   - marca cada uma como iniciada e a executa com `Step.execute()`, que chama `prepare` → `execute` e confere as saídas contra `output_artifacts`;
+   - marca a etapa como concluída e repete;
+   - na primeira falha, levanta `StepExecutionError` com o nome da etapa e não inicia mais nenhuma.
+8. **Como a conclusão é determinada sem um componente de finalização.** Ao fim do laço, o runner confere que o conjunto de etapas concluídas é o de todas as etapas do pipeline ([ADR 015](../adr/015-terminal-steps-without-finalization.md), item 9). Se faltar alguma, levanta `RuntimeError` com as que faltam. Verificado em 04/12/2026.
 
 ## Evolução da arquitetura
 
@@ -398,53 +390,52 @@ Baseada nos commits e PRs, conferidos no Git e com `gh` em 02/12/2026.
 | 26–27/11/2026 | `Step` e `Pipeline` validados na criação, com etapa de finalização num campo próprio (VISRES-305, [ADR 012](../adr/012-pipeline-structure-validation.md)) | `9810163`, `54a8bb4`; PR #12 | PR aberto |
 | 01/12/2026 | `Step` e `Pipeline` em Pydantic ([ADR 014](../adr/014-pydantic-pipeline-layer.md)); finalização removida ([ADR 015](../adr/015-terminal-steps-without-finalization.md)) | `7530817`, `3bc400b`, `c688902`; PR #12 | PR aberto |
 | 01/12/2026 | `StepSelector` (VISRES-308, [ADR 013](../adr/013-step-selection.md)) | `3efcde2`, `529d428`; PR #13 | PR aberto |
+| 04/12/2026 | `Step.execute()` e `WorkflowRunner`; `StepSelector` e `ComponentExecutor` removidos (VISRES-309 e VISRES-307, [ADR 016](../adr/016-step-execution-and-workflow-runner.md)) | branch `feature/workflow-runner`, sem commit | não versionado |
 
 **O que essa sequência mostra:**
 
 - **Artefatos e componentes são a base do pipeline.** O ADR 001 já desenhava o orquestrador em outubro, mas o que foi construído primeiro foi a camada de dados (artefatos) e a de processamento (componentes). Sem eles, um `Step` não teria o que referenciar. Por isso a demonstração de hoje roda sem orquestrador.
 - **`Step` e `Pipeline` transformam o encadeamento manual em dados.** O que o script faz à mão (qual componente, em que ordem, com quais arquivos) passa a ser uma estrutura validada. A versão da `rc` ainda é a dataclass original, com `depends_on: list[Step]`; a versão nova, com nomes e validação, está só no PR #12.
-- **O `StepSelector` é a primeira peça da orquestração:** responde "o que pode começar agora?" sem executar nada e sem guardar estado.
+- **O `StepSelector` foi a primeira peça da orquestração:** respondia "o que pode começar agora?" sem executar nada e sem guardar estado. Em 04/12/2026, um experimento mostrou que o runner faz essa seleção numa compreensão de lista e que o `Step` pode executar o próprio componente; o `StepSelector` e o `ComponentExecutor` foram removidos ([ADR 016](../adr/016-step-execution-and-workflow-runner.md)).
 - **Por que não existe mais etapa de finalização.** O ADR 001 previa um componente de finalização, e o ADR 012 o guardava num campo `finalization`, exigindo que todas as etapas chegassem até ele. Com isso, o pipeline de exemplo precisava de uma etapa simulada só para juntar visualização e contagem. O [ADR 015](../adr/015-terminal-steps-without-finalization.md) (01/12/2026) removeu o campo: um pipeline pode ter várias etapas terminais, e "terminar só depois de tudo" passou a ser responsabilidade do `WorkflowRunner`, que é quem acompanha o andamento. Uma finalização real, se um dia existir, será uma etapa comum.
 
 ## O que falta para a execução genérica ponta a ponta
 
-Tudo abaixo é **proposta**; nada foi implementado. As tarefas do Jira são as sugeridas no [handoff](../handoff.md).
+Tudo abaixo é **proposta**; nada foi implementado. As tarefas do Jira são as sugeridas no [handoff](../handoff.md). Atualização de 04/12/2026: o `ComponentExecutor` (VISRES-307) e o `WorkflowRunner` (VISRES-309) saíram desta lista, porque o `Step.execute()` e o runner foram implementados ([ADR 016](../adr/016-step-execution-and-workflow-runner.md)); os PRs #12 e #13 já foram mesclados, e falta revisar e versionar a `feature/workflow-runner`.
 
 | Falta | Papel | Tarefa |
 |---|---|---|
-| Revisar e mesclar a pilha de PRs | Levar à `rc` os componentes, o `Step`/`Pipeline` novo e o `StepSelector` | PRs #6–#8, #12, #13 |
-| `ComponentExecutor` | Chamar `prepare` e `execute` de um componente e devolver as referências produzidas | VISRES-307 |
+| Revisar e mesclar a pilha de PRs | Levar à `rc` os componentes que faltam e a `feature/workflow-runner` | PRs #6–#8; PR da `feature/workflow-runner` |
 | Uso do `Event` | Ligar o pedido (`sensor_data`) às entradas da primeira etapa | VISRES-303 |
 | Implementação de `PipelineRepository` | Fornecer o `Pipeline` pelo `pipeline_id` | VISRES-306 |
 | Dono das saídas de cada execução | Decidir quem guarda as saídas por execução: componente, `Step` ou runner | VISRES-304 |
-| `WorkflowRunner` | Laço de seleção e execução, estado por execução, falhas e regra de conclusão | VISRES-309 |
 | `PipelineSelector` | Receber o `Event`, buscar o pipeline e iniciar o runner | VISRES-310 |
 
 ## Decisões pendentes para o time
 
 Registradas em [riscos e decisões em aberto](../references/risks-and-open-questions.md#perguntas-pendentes). Nenhuma foi decidida e não há ADR para elas.
 
-1. **Quem define o destino das saídas.** O componente recebe `output_reference` no construtor, e o `Step` também declara `output_artifacts`. Nada confere se os dois coincidem.
+1. **Quem define o destino das saídas.** O componente recebe `output_reference` no construtor, e o `Step` também declara `output_artifacts`. Desde 04/12/2026, `Step.execute()` confere se os dois coincidem, mas só depois da escrita e só entre instâncias diferentes ([ADR 016](../adr/016-step-execution-and-workflow-runner.md)); a fonte dupla continua.
 2. **Como os artefatos passam de uma etapa para a outra.** Só funciona porque as etapas compartilham as mesmas instâncias de referência; o `Pipeline` não confere se as entradas de uma etapa são saídas de outra.
 3. **Como o `Event.sensor_data` chega à primeira etapa.** O `Step` é imutável e compartilhado entre execuções, e os caminhos dos artefatos ficam fixos na definição. Cada evento traz uma imagem diferente, e isso ainda não tem solução.
-4. **Execução distribuída.** O `StepSelector` reconhece as etapas pela própria instância do objeto (`is`), o que impede reconstruir o andamento em outro processo ou máquina sem a mesma instância do pipeline ([ADR 013](../adr/013-step-selection.md)).
+4. **Execução distribuída.** O `StepSelector` reconhecia as etapas pela própria instância do objeto (`is`), o que impedia reconstruir o andamento em outro processo ou máquina sem a mesma instância do pipeline ([ADR 013](../adr/013-step-selection.md)). Desde 04/12/2026, o runner guarda o andamento em memória, por nome, dentro de uma única chamada, e executa em sequência. Execução distribuída e concorrente continuam **sem decisão** ([ADR 016](../adr/016-step-execution-and-workflow-runner.md)).
 
 ## Divergências encontradas em 02/12/2026
 
 Os ADRs são documentos temporais e não foram reescritos; as divergências ficam registradas aqui.
 
-- **`ComponentExecutor`:** o código tem `execute(component, input_artifacts)`, e o [modelo de classes do ADR 001](class-model.md) tem `execute(component, contents)`.
+- **`ComponentExecutor`:** o código tem `execute(component, input_artifacts)`, e o [modelo de classes do ADR 001](class-model.md) tem `execute(component, contents)`. Removido em 04/12/2026 (ADR 016); a divergência deixou de existir no código.
 - **Número mínimo de etapas:** o [modelo de classes do ADR 001](class-model.md) mostra `Pipeline --> "2..*" Step`; o código aceita uma etapa ou mais.
 - **Status do [ADR 012](../adr/012-pipeline-structure-validation.md):** a linha de status ainda diz que o código "não foi commitado"; ele foi versionado no PR #12 em 27/11/2026, como dizem os ADRs 014 e 015.
-- **`rc` ainda tem o modelo antigo:** o `domain.py` da `rc` define `Step` e `Pipeline` como dataclasses com `depends_on: list[Step]` e mantém um esqueleto de `StepSelector`. A versão nova só existe nos PRs #12 e #13.
+- **`rc` ainda tem o modelo antigo:** o `domain.py` da `rc` define `Step` e `Pipeline` como dataclasses com `depends_on: list[Step]` e mantém um esqueleto de `StepSelector`. A versão nova só existe nos PRs #12 e #13. (Superado: os dois PRs foram mesclados, conferido em 04/12/2026.)
 - **`ObjectDetectionComponent.prepare` devolve `np.ndarray`**, e não um `ImageContent`, contra a convenção do [ADR 002](../adr/002-prepare-returns-artifact-contents.md). Já registrado como mecanismo transitório.
 - **Validação manual nos componentes:** eles ainda conferem tipos com `isinstance`/`TypeError`, contra a regra do Pydantic do `CLAUDE.md`. Já registrado como pendência.
 - **`PipelineSelector.execute`:** a docstring diz "find a pipeline, run its workflow, and return the pipeline", acumulando busca e disparo da execução numa só operação, como no ADR 001. Vale rever junto com a VISRES-310.
 
 ## Relação com os outros diagramas
 
-- [Arquitetura atual do pipeline](pipeline-architecture.md): detalhe de `Pipeline`, `Step` e `StepSelector`, com a tabela de andamento do exemplo. Continua válido.
+- [Arquitetura atual do pipeline](pipeline-architecture.md): detalhe de `Pipeline`, `Step` e `WorkflowRunner`, com a execução do exemplo (atualizado em 04/12/2026).
 - [Pipeline atual e fluxo-alvo](current-pipeline.md): fluxos de componentes de 17–23/11/2026 e o fluxo-alvo do MIRAGE.
 - Diagramas do ADR 001 ([fluxo](workflow-flow.md), [classes](class-model.md), [sequência](execution-sequence.md)): arquitetura **proposta** em outubro, preservada como registro histórico, com notas de divergência.
 
-Os blocos Mermaid desta página foram renderizados e inspecionados em 02/12/2026 com o `@mermaid-js/mermaid-cli` 11.12.0, instalado fora do projeto. A renderização no GitHub não foi conferida; as cores do diagrama de classes usam `style` por classe, recurso do Mermaid 11.
+Os blocos Mermaid desta página foram renderizados e inspecionados em 02/12/2026 com o `@mermaid-js/mermaid-cli` 11.12.0, instalado fora do projeto. A renderização no GitHub não foi conferida; as cores do diagrama de classes usam `style` por classe, recurso do Mermaid 11. Os blocos alterados em 04/12/2026 **não** foram renderizados de novo: o Mermaid CLI de 02/12/2026 não existe mais, e o ambiente não tem renderizador nem navegador headless. Houve só revisão manual da sintaxe.

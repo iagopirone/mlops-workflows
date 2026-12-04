@@ -92,3 +92,9 @@ Registrada junto com a VISRES-308. Decisão do usuário em 01/12/2026, no mesmo 
   - devolve as próprias instâncias do pipeline;
   - não trata etapas terminais de forma especial e não decide a conclusão do workflow (item 9).
 - **Por quê:** o seletor passa a percorrer uma única tupla. Detalhes em [seleção de etapas](../references/step-selector.md) e no diagrama [arquitetura atual do pipeline](../diagrams/pipeline-architecture.md).
+
+## Atualização de 04/12/2026 (ADR 016)
+
+- **A conclusão agora tem implementação:** o `WorkflowRunner` ([ADR 016](016-step-execution-and-workflow-runner.md)) confere, ao fim da execução, que as etapas concluídas são todas as do pipeline; se não forem, levanta `RuntimeError` com as que faltam. Uma falha de etapa interrompe a execução com `StepExecutionError`.
+- **O `StepSelector` citado na atualização acima foi removido;** a mesma seleção, na ordem de `pipeline.steps`, ficou no runner.
+- Etapas terminais continuam sem tratamento especial.

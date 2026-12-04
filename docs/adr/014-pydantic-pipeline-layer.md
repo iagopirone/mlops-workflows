@@ -88,3 +88,9 @@ Registrada junto com a VISRES-308, porque o `StepSelector` faz parte daquela tar
 - **Contexto:** o `StepSelector._check_types` conferia os tipos com `isinstance` e `TypeError`, conforme o item 10 do ADR 013.
 - **Decisão (item 3 deste ADR):** `_check_types` é removido, e `execute` usa `@validate_call(config=ConfigDict(strict=True))` com `InstanceOf[Pipeline]` e `list[InstanceOf[Step]]`. As etapas recebidas são as próprias instâncias, sem cópia, como a comparação por identidade exige. `InvalidExecutionStateError` continua para as regras do andamento. Elas rodam no corpo do método, fora de validadores, e não são embrulhadas.
 - **Consequência:** nos erros do `validate_call`, o `loc` é posicional e conta `self` como argumento 0, então `pipeline` é 1, `started_steps` é 2 e `completed_steps` é 3.
+
+## Atualização de 04/12/2026 (ADR 016)
+
+- **A atualização da VISRES-308 acima perdeu o objeto:** o `StepSelector` foi removido pelo [ADR 016](016-step-execution-and-workflow-runner.md). O texto fica como registro.
+- **A mesma convenção vale para o `WorkflowRunner.run`:** `@validate_call(config=ConfigDict(strict=True))` com `InstanceOf[Pipeline]`, sem cópia. Nos erros, `pipeline` tem `loc` `(1,)`.
+- O `Step` e o `Pipeline` continuam com a configuração deste ADR; `Step.execute()` não usa validação Pydantic própria, e a conferência das saídas compara referências com o `==` do Pydantic.

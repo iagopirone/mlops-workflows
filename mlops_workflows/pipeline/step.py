@@ -9,13 +9,14 @@ from mlops_workflows.components.interface import Component
 
 
 class Step(BaseModel):
-    """Represent the use of a component inside a pipeline.
+    """Represent the use of a component inside a pipeline and run it.
 
     ``step_name`` identifies the step within its pipeline. ``depends_on``
     holds the identifiers of the steps that must complete before this one
     starts. The structure is immutable because the same definition is
     shared by every execution of the pipeline; the component and artifact
-    references it holds are not frozen.
+    references it holds are not frozen. ``execute`` runs the component
+    without changing the step.
 
     Pydantic validates the field types and rejects blank names. Artifacts
     must be instances: ``InstanceOf`` keeps strict mode from building an
@@ -48,3 +49,27 @@ class Step(BaseModel):
             )
 
         return self
+
+    def execute(self) -> list[ArtifactReference]:
+        """Run the component and check its outputs against the step.
+
+        The inputs go to ``prepare`` as a list, in declaration order;
+        ``prepare`` materializes them and ``execute`` dematerializes the
+        outputs, as the component contract defines. The references returned
+        by the component must equal ``output_artifacts``: same type, name and
+        location, in the same order. The check runs after the component has
+        written its outputs, so a mismatch is reported only once the files
+        already exist.
+        """
+        references = self.component.execute(
+            self.component.prepare(list(self.input_artifacts))
+        )
+
+        if tuple(references) != self.output_artifacts:
+            raise ValueError(
+                f"Step '{self.step_name}' expected outputs "
+                f"{list(self.output_artifacts)!r} but the component returned "
+                f"{list(references)!r}."
+            )
+
+        return references

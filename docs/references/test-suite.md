@@ -31,6 +31,24 @@ sources:
 - **`tests/unit/scripts/`** (18/11/2026): testes do validador `scripts/okf_lint.py`. Um deles (`test_real_docs_bundle_is_valid`) valida o `docs/` real, então **uma documentação quebrada (link, índice ou frontmatter) faz a suíte falhar**.
 - **Regra:** nunca carregar o MIRAGE em testes automatizados. Um teste real futuro deverá ser pulado quando não estiver configurado, como o do ONNX.
 
+## Resultados verificados em 04/12/2026 (`Step.execute()` e `WorkflowRunner`, ADR 016)
+
+Branch `feature/workflow-runner`, sem commit. Comandos com `UV_NO_CACHE=1` (sandbox).
+
+| Execução | Resultado |
+|---|---|
+| `uv run python -m pytest -q -rs` (sem ONNX) | **435 passed, 1 skipped** (o skip é o teste do YOLO real) |
+| Com `DETECTION_MODEL_PATH` e `DETECTION_IMAGE_PATH` (`best.onnx` e `BloodImage_00236.jpg`, locais e não versionados; `CPUExecutionProvider`) | **436 passed**. O modelo real só roda no teste de integração do detector, que já existia; o teste do fluxo pelo runner usa o `FakeDetector` |
+| Fluxo completo com o YOLO real pelo `WorkflowRunner`, num script fora do repositório (`uv run --offline --no-sync`, saída no scratchpad da sessão, autorizado pelo usuário) | Provedor `CPUExecutionProvider`; ordem `detect → visualize → count`; 17 detecções (RBC 15, WBC 1, Platelets 1; nada excluído); imagem anotada 480×640×3. `detections.json`, `class_counts.json` e `annotated.png` têm o **mesmo SHA-256** dos arquivos da demonstração manual de 02/12/2026 |
+| `uv run python -m pytest -q -rs experiments/mirage/tests experiments/e2e/tests experiments/florence2/tests experiments/qwen3vl/tests` | **332 passed, 1 skipped** (o skip é o teste do YOLO real do `experiments/e2e`, que exige também `E2E_ALLOW_REAL_MODELS=1`, não autorizado nesta tarefa) |
+| `uv run ruff check mlops_workflows tests scripts`; `ruff check` em `experiments/e2e`, nos testes dos experimentos e em `docs` | OK |
+| `uv run ruff format --check mlops_workflows tests scripts docs` | OK (178 arquivos), depois de juntar duas linhas em `test_workflow_runner.py` |
+| `uv run python scripts/okf_lint.py` | OK |
+
+- **Novos:** `tests/unit/pipeline/test_step_execute.py` (13), `tests/unit/workflow_runner/test_workflow_runner.py` (18) e `tests/integration/workflow_runner/test_detection_flow.py` (4), migrados do experimento.
+- **Removidos:** `tests/unit/step_selector/` (32). Os casos de seleção foram reaproveitados na suíte do runner; os do andamento recebido de fora foram descartados ([ADR 016](../adr/016-step-execution-and-workflow-runner.md), item 7).
+- `tests/unit/pipeline/conftest.py` ganhou `RecordingComponent` e `WritingComponent`; `tests/unit/workflow_runner/conftest.py` tem o próprio `RecordingComponent`, sem saídas.
+
 ## Resultados verificados em 01/12/2026 (VISRES-305: Pydantic e etapas terminais)
 
 | Execução | Resultado |
@@ -143,6 +161,7 @@ A contagem por arquivo está em [status](status.md#resultados-de-testes-por-arqu
 | 18/11/2026 (noite, Qwen3-VL) | 287 | Suíte principal inalterada. Fora da suíte: +26 de `experiments/qwen3vl` |
 | 18/11/2026 (Fase 1 BCCD) | 292 | +5 do relatório (Qwen, avaliação). Fora da suíte: `experiments/mirage` 168 (+84, pareamento ótimo), `experiments/e2e` 105 (+19), `experiments/qwen3vl` 39 |
 | 23/11/2026 | 357 | +48 da contagem de classes: 24 do artefato `class_count`, 22 do `ClassCountingComponent`, 2 de integração. Fora da suíte: 332 (inalterado) |
+| 04/12/2026 | 436 | ADR 016: −32 do `StepSelector`, +13 de `Step.execute()`, +18 do `WorkflowRunner`, +4 de integração do runner (435 passed + 1 skipped sem ONNX). Fora da suíte: 332 + 1 skipped (inalterado) |
 | 01/12/2026 (noite) | 432 | +1 de `Pipeline` (ramos independentes) |
 | 01/12/2026 (tarde) | 431 | Etapas terminais (ADR 015): `test_pipeline.py` reescrito (21, mesmo total), +2 no `StepSelector` (32) |
 | 01/12/2026 | 429 | +5 do pipeline com Pydantic (3 de `Step`, 2 de `Pipeline`), depois dos 30 do `StepSelector` (30/11/2026, 424) |
@@ -167,6 +186,8 @@ A contagem por arquivo está em [status](status.md#resultados-de-testes-por-arqu
   - integração com arquivos reais.
 
 - **Pipeline:** cada inconsistência da VISRES-305 (IDs duplicados ou vazios, dependência externa, ciclo, autodependência, dependência repetida, nenhuma etapa), coleções mutáveis recusadas, imutabilidade e pipeline de exemplo aceito. Desde 01/12/2026, os erros são `ValidationError`, conferidos por `loc` e `type`, e há testes de `dict` no lugar de instâncias. Também desde 01/12/2026 não há finalização (ADR 015), e os testes cobrem várias etapas terminais e declaração fora da ordem topológica. Detalhes em [pipeline](pipeline.md#testes-verificados-em-01122026).
+
+- **Execução das etapas (04/12/2026, ADR 016):** `Step.execute()` (ordem das entradas, conferência das saídas por tipo, nome, localização, quantidade e ordem, e as limitações dessa conferência) e `WorkflowRunner` (seleção por dependências e ordem de declaração, parada na primeira falha, conclusão conferida, reuso). A integração compara o runner com o encadeamento manual dos mesmos componentes. Detalhes em [WorkflowRunner](workflow-runner.md).
 
 - **Contagem de classes:** modos genérico, restrito e `[]`; zeros; exclusões; zero detecções; confiança não filtrada; nomes não normalizados; detecções preservadas; entradas inválidas sem saída; ida e volta e revalidação do JSON. Detalhes em [contagem](component-class-counting.md#testes-verificados-em-23112026) e [artefato](artifact-class-count.md#testes-verificados-em-23112026).
 
