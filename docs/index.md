@@ -17,7 +17,7 @@ Documentação técnica do projeto **mlops-workflows**, no formato OKF 0.2 e no 
 
 * [Playbooks](playbooks/index.md) - como fazer: testar localmente, criar artefato, componente ou adaptador de modelo, documentar uma mudança.
 * [Referências](references/index.md) - como o projeto é hoje: contratos, artefatos, componentes, MIRAGE, testes, estado e regras.
-* [Diagramas](diagrams/index.md) - pipeline atual e diagramas do ADR 001.
+* [Diagramas](diagrams/index.md) - visão geral da arquitetura, pipeline atual e diagramas do ADR 001.
 * [ADR](adr/index.md) - decisões de arquitetura e de processo, com o porquê.
 * [Planos](plans/index.md) - o que se pretende fazer (integração MIRAGE, commits, reorganização da documentação).
 * [Relatórios](reports/index.md) - o que foi observado em execuções.
@@ -29,6 +29,7 @@ Documentação técnica do projeto **mlops-workflows**, no formato OKF 0.2 e no 
 * [Visão geral](references/overview.md) - objetivo e escopo do projeto.
 * [Contratos centrais](references/contracts.md) - ArtifactReference, ArtifactContent e Component.
 * [Invariantes](references/invariants.md) - regras que nenhuma mudança pode violar.
+* [Visão geral da arquitetura](diagrams/architecture-overview.md) - camadas, estado de integração, demonstração e o que falta.
 * [Pipeline atual](diagrams/current-pipeline.md) - fluxo implementado e fluxo-alvo do desafio MIRAGE.
 * [MIRAGE](references/mirage.md) - capacidades verificadas, limites e prova de conceito.
 * [Testar e executar localmente](playbooks/test-locally.md) - comandos de lint, testes e demo.
