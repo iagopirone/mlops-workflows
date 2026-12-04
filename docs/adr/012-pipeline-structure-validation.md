@@ -144,3 +144,9 @@ sources:
 - **Item 5:** as regras "ausência de etapas de processamento" (agora "pelo menos uma etapa"), "dependência da finalização" e "etapa sem caminho até a finalização" foram substituídas ou removidas. Continuam valendo: IDs duplicados, dependências externas, ciclos, IDs vazios, autodependência e dependência repetida.
 - **Item 6:** o pipeline de exemplo não tem mais a finalização simulada, e `visualize` e `count` são etapas terminais.
 - O texto acima continua como registro da decisão de 26/11/2026.
+
+## Atualização de 04/12/2026 (ADR 016)
+
+- **O `Step` deixa de ser só estrutura:** ganhou `execute()`, que chama o componente com `input_artifacts` (como lista, na ordem de declaração) e confere as referências devolvidas contra `output_artifacts` ([ADR 016](016-step-execution-and-workflow-runner.md)). `input_artifacts` passa a ser a lista efetivamente entregue ao `prepare()`.
+- Campos, validações, `frozen` e a imutabilidade rasa continuam como descritos acima. `execute()` não altera o `Step`.
+- **Consequências deste ADR:** o "`StepSelector` e o `WorkflowRunner`" que não existiam: o `StepSelector` foi criado (ADR 013) e depois removido; o `WorkflowRunner` existe em `mlops_workflows/workflow_runner/`. A imutabilidade rasa ganhou um efeito verificado: uma referência compartilhada entre componente e `Step` pode mudar depois da montagem sem que a conferência das saídas perceba.

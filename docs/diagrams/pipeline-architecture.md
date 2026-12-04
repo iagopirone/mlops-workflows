@@ -1,7 +1,7 @@
 ---
 type: Diagram
 title: Arquitetura atual do pipeline
-description: Estrutura vigente de Pipeline, Step e StepSelector, sem etapa de finalização, com várias etapas terminais e a conclusão a cargo do futuro WorkflowRunner.
+description: Estrutura vigente de Pipeline, Step (com execute) e WorkflowRunner, sem etapa de finalização, com várias etapas terminais e a conclusão conferida pelo runner.
 tags:
 - mermaid
 - architecture
@@ -16,7 +16,7 @@ evidence_basis: [verified, approved, proposal]
 
 # Arquitetura atual do pipeline
 
-Este diagrama mostra a arquitetura **vigente**: código verificado e versionado em 01/12/2026 (PR #12 e PR da VISRES-308). As decisões estão nos ADRs [012](../adr/012-pipeline-structure-validation.md), [013](../adr/013-step-selection.md), [014](../adr/014-pydantic-pipeline-layer.md) e [015](../adr/015-terminal-steps-without-finalization.md). Os diagramas históricos do ADR 001 ([fluxo](workflow-flow.md), [classes](class-model.md), [sequência](execution-sequence.md)) continuam preservados, com notas de divergência.
+Este diagrama mostra a arquitetura **vigente**: código verificado em 04/12/2026 na branch `feature/workflow-runner`, ainda sem commit. As decisões estão nos ADRs [012](../adr/012-pipeline-structure-validation.md), [014](../adr/014-pydantic-pipeline-layer.md), [015](../adr/015-terminal-steps-without-finalization.md) e [016](../adr/016-step-execution-and-workflow-runner.md). O [ADR 013](../adr/013-step-selection.md) (`StepSelector`) foi substituído pelo 016. Os diagramas históricos do ADR 001 ([fluxo](workflow-flow.md), [classes](class-model.md), [sequência](execution-sequence.md)) continuam preservados, com notas de divergência.
 
 > Para a visão de todas as camadas e o estado de integração de cada peça (rc ou PR aberto), veja a [visão geral da arquitetura](architecture-overview.md) (02/12/2026).
 
@@ -36,7 +36,7 @@ flowchart LR
 - A seta vai da dependência para a etapa que depende dela: `visualize` e `count` têm `depends_on=("detect",)`.
 - **Todas as etapas pertencem a `pipeline.steps`.** Não existe campo `finalization` nem uma etapa especial de finalização.
 - `visualize` e `count` são **etapas terminais**: nenhuma etapa depende delas. Um pipeline pode ter uma ou várias, sem marcação.
-- Este é o pipeline de `tests/unit/pipeline/test_example_pipeline.py`, que só é construído e validado. Nenhum modelo real é usado.
+- Este é o pipeline de `tests/unit/pipeline/test_example_pipeline.py`, que só é construído e validado. O mesmo fluxo é executado pelo `WorkflowRunner` em `tests/integration/workflow_runner/test_detection_flow.py`, com componentes reais e o `FakeDetector`. Nenhum modelo real é usado.
 
 ## Estrutura e responsabilidades
 
@@ -56,34 +56,61 @@ classDiagram
         depends_on: tuple[str, ...]
         input_artifacts: tuple[InstanceOf[ArtifactReference], ...]
         output_artifacts: tuple[InstanceOf[ArtifactReference], ...]
+        execute() list[ArtifactReference]
     }
-    class StepSelector {
-        <<validate_call strict>>
-        execute(pipeline, started_steps, completed_steps) list[Step]
+    class Component {
+        <<interface>>
+        prepare(input_artifacts) object
+        execute(prepared_data) list[ArtifactReference]
     }
     class WorkflowRunner {
-        <<esqueleto: não implementado>>
-        run(event, pipeline) None
+        <<validate_call strict>>
+        run(pipeline) None
+        _ready_steps(steps, started, completed) list[Step]
+    }
+    class StepExecutionError {
+        <<RuntimeError>>
+        step_name: str
     }
     Pipeline "1" *-- "1..*" Step : steps
-    StepSelector ..> Pipeline : lê
-    StepSelector ..> Step : devolve as prontas
-    WorkflowRunner ..> StepSelector : consultará
-    WorkflowRunner ..> Pipeline : acompanhará a conclusão
+    Step --> Component : prepare() e execute()
+    WorkflowRunner ..> Pipeline : lê as etapas
+    WorkflowRunner ..> Step : execute()
+    WorkflowRunner ..> StepExecutionError : levanta na 1ª falha
 ```
 
 | Elemento | Responsabilidade | Situação |
 |---|---|---|
 | `Pipeline` | Guarda as etapas e valida a estrutura na criação: identificador, pelo menos uma etapa, tipos, nomes únicos, dependências existentes, sem ciclos | Verificado |
-| `Step` | Uso de um componente, com dependências por nome e artefatos | Verificado |
-| `StepSelector` | Devolve as etapas não iniciadas cujas dependências estão concluídas, na ordem de declaração. Etapas terminais não têm tratamento especial, e ele **não** decide a conclusão | Verificado |
-| `WorkflowRunner` | Vai coordenar a execução e acompanhar a conclusão: sucesso só quando **todas** as etapas foram efetivamente concluídas, com andamento consistente e sem etapas pendentes ou falhas. Nem a contagem nem o retorno vazio do seletor bastam | **Proposta**: só esqueleto com docstring (ADR 015, item 9) |
+| `Step` | Uso de um componente, com dependências por nome e artefatos. `execute()` chama `prepare()` e `execute()` do componente e confere as saídas contra `output_artifacts` | Verificado |
+| `Component` | Materializa no `prepare()` e desmaterializa no `execute()`; contrato inalterado | Verificado |
+| `WorkflowRunner` | Seleciona as etapas não iniciadas com dependências concluídas, na ordem de declaração; executa uma por vez; para na primeira falha; confere que **todas** as etapas concluíram | Verificado |
+| `StepExecutionError` | Nomeia a etapa que falhou; a exceção original fica em `__cause__` | Verificado |
 
-## Andamento do exemplo
+Não existem mais `StepSelector`, `InvalidExecutionStateError` nem `ComponentExecutor`. `Event` e `PipelineSelector` continuam esqueletos em `domain.py`, fora do runner.
 
-| Iniciadas | Concluídas | `StepSelector` devolve | Workflow concluído? |
-|---|---|---|---|
-| — | — | `detect` | não |
-| `detect` | `detect` | `visualize`, `count` | não |
-| `detect`, `visualize`, `count` | `detect`, `count` | nada | **não** (`visualize` em andamento) |
-| todas | todas | nada | sim, pela regra do `WorkflowRunner` |
+## Execução do exemplo
+
+```mermaid
+sequenceDiagram
+    participant R as WorkflowRunner
+    participant D as detect (Step)
+    participant V as visualize (Step)
+    participant C as count (Step)
+    R->>D: execute()
+    D-->>R: [detections]
+    Note over R: prontas: visualize, count (ordem de declaração)
+    R->>V: execute()
+    V-->>R: [annotated_image]
+    R->>C: execute()
+    C-->>R: [class_counts]
+    Note over R: todas concluídas: sucesso
+```
+
+| Rodada | Iniciadas antes | Concluídas antes | Prontas | Workflow concluído? |
+|---|---|---|---|---|
+| 1 | — | — | `detect` | não |
+| 2 | `detect` | `detect` | `visualize`, `count` | não |
+| 3 | todas | todas | nenhuma | sim, conferido pelo runner |
+
+Se uma etapa falha, o runner levanta `StepExecutionError` e não inicia nenhuma outra. As limitações (conferência depois da escrita, referências mutáveis, sem *rollback*, caminhos fixos) estão em [WorkflowRunner e execução das etapas](../references/workflow-runner.md).

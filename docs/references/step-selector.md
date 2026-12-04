@@ -1,12 +1,12 @@
 ---
 type: Reference
-title: Seleção de etapas
-description: StepSelector em mlops_workflows/step_selector/ — contrato, algoritmo, regras do andamento, erros, limitações e testes.
+title: Seleção de etapas (descontinuada)
+description: StepSelector, removido em 04/12/2026 pelo ADR 016; a seleção está no WorkflowRunner. Conteúdo mantido como registro.
 tags:
 - pipeline
 - orchestration
 - architecture
-status: draft
+status: deprecated
 generated:
   by: human:iago.pirone
   at: "2026-11-30T13:19:34-03:00"
@@ -18,6 +18,8 @@ sources:
 ---
 
 # Seleção de etapas
+
+> **Descontinuada em 04/12/2026.** O `StepSelector` e o `InvalidExecutionStateError` foram removidos pelo [ADR 016](../adr/016-step-execution-and-workflow-runner.md), que substituiu o ADR 013. A mesma regra de seleção está no `WorkflowRunner`: veja [WorkflowRunner e execução das etapas](workflow-runner.md). O texto abaixo descreve o código **até 04/12/2026** e fica como registro; `mlops_workflows/step_selector/` e `tests/unit/step_selector/` não existem mais.
 
 Implementado na VISRES-308 (30/11/2026). As decisões e os porquês estão no [ADR 013](../adr/013-step-selection.md), aceito em 30/11/2026. Versionado em 01/12/2026 na `feature/selecao-etapas`, em PR empilhado sobre o #12, com as adaptações dos ADRs [014](../adr/014-pydantic-pipeline-layer.md) e [015](../adr/015-terminal-steps-without-finalization.md).
 

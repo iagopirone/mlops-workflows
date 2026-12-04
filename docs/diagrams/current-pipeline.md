@@ -26,9 +26,9 @@ sources:
 
 | Arquivo | Finalidade | Situação |
 |---|---|---|
-| [Fluxo do workflow](workflow-flow.md) (antes `01-flow.mmd`) | Seleção de pipeline, execução das etapas e finalização | Arquitetura proposta; orquestrador não implementado |
+| [Fluxo do workflow](workflow-flow.md) (antes `01-flow.mmd`) | Seleção de pipeline, execução das etapas e finalização | Arquitetura proposta; diverge do orquestrador implementado em 04/12/2026 ([arquitetura atual do pipeline](pipeline-architecture.md)) |
 | [Modelo de classes](class-model.md) (antes `02-class-diagram.mmd`) | Entidades e contratos | **Desatualizado.** Mostra um `Artifact` único, sem `ArtifactContent` nem os componentes reais |
-| [Sequência de execução](execution-sequence.md) (antes `03-sequence-diagram.mmd`) | Sequência prevista | Já separa `ArtifactContent`; o orquestrador não foi implementado |
+| [Sequência de execução](execution-sequence.md) (antes `03-sequence-diagram.mmd`) | Sequência prevista | Já separa `ArtifactContent`; o orquestrador implementado em 04/12/2026 é mais simples, sem `StepSelector` nem `ComponentExecutor` (ADR 016) |
 
 Esses diagramas ainda não foram alterados; em 18/11/2026 só foram movidos de `docs/diagrams/*.mmd` para documentos `Diagram`, com o Mermaid idêntico. Atualizá-los está no [roadmap](../plans/2026-11-17-plan-mirage-integration.md).
 

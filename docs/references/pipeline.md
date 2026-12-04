@@ -21,15 +21,15 @@ sources:
 
 Implementado na VISRES-305 (26/11/2026). As decisões e os porquês estão no [ADR 012](../adr/012-pipeline-structure-validation.md), aceito em 26/11/2026. Versionado em 27/11/2026 no PR [#12](https://github.com/iagopirone/mlops-workflows/pull/12). Revisto em 01/12/2026 e versionado no mesmo PR: modelos Pydantic ([ADR 014](../adr/014-pydantic-pipeline-layer.md)) e **sem etapa de finalização** ([ADR 015](../adr/015-terminal-steps-without-finalization.md)).
 
-Este módulo **define e valida** a estrutura de um pipeline. Ele não executa nada. A escolha das etapas prontas fica no `StepSelector` ([seleção de etapas](step-selector.md), VISRES-308); `WorkflowRunner` e os outros elementos do orquestrador continuam como esqueletos em `mlops_workflows/domain.py` ([ADR 001](../adr/001-workflow-architecture.md)).
+Este módulo **define e valida** a estrutura de um pipeline, e desde 04/12/2026 o `Step` também **executa** o próprio componente com `Step.execute()` ([ADR 016](../adr/016-step-execution-and-workflow-runner.md)). A ordem de execução, as falhas e a conclusão ficam no `WorkflowRunner` ([WorkflowRunner e execução das etapas](workflow-runner.md)). O `StepSelector` da VISRES-308 foi removido. `Event` e `PipelineSelector` continuam como esqueletos em `mlops_workflows/domain.py` ([ADR 001](../adr/001-workflow-architecture.md)).
 
 ## Arquivos
 
 | Arquivo | Conteúdo |
 |---|---|
-| `mlops_workflows/pipeline/step.py` | `Step`: uso de um componente no pipeline |
+| `mlops_workflows/pipeline/step.py` | `Step`: uso de um componente no pipeline e sua execução (`execute()`) |
 | `mlops_workflows/pipeline/pipeline.py` | `Pipeline`: identificador e etapas, validados na criação |
-| `mlops_workflows/domain.py` | Importa `Step` e `Pipeline` de `pipeline/`; o resto não mudou |
+| `mlops_workflows/domain.py` | Esqueletos `Event`, `PipelineRepository` e `PipelineSelector`; importa `Pipeline` de `pipeline/` |
 
 ## `Step`
 
@@ -63,6 +63,17 @@ class Step(BaseModel):
   - alteração depois da criação (`frozen_instance`);
   - autodependência e dependência repetida (`value_error`, no `model_validator`).
 
+### `Step.execute()`
+
+```python
+def execute(self) -> list[ArtifactReference]: ...
+```
+
+- Chama `component.prepare(list(self.input_artifacts))` e entrega o resultado a `component.execute(...)`. As entradas vão como lista, na ordem de declaração.
+- Confere as referências devolvidas contra `output_artifacts`: mesmo tipo, `name` e `location` (igualdade do Pydantic), na mesma ordem e quantidade. Uma divergência levanta `ValueError` com o nome da etapa, as esperadas e as recebidas.
+- Não altera o `Step`. As exceções do componente passam sem embrulhar.
+- Limitações (conferência depois da escrita, referências compartilhadas mutáveis) em [WorkflowRunner e execução das etapas](workflow-runner.md), seção "Limitações".
+
 ## `Pipeline`
 
 ```python
@@ -75,8 +86,8 @@ class Pipeline(BaseModel):
 
 - **Todas as etapas têm a mesma estrutura** ([ADR 015](../adr/015-terminal-steps-without-finalization.md)). Não há campo `finalization` nem propriedade `all_steps`.
 - **Etapa terminal:** aquela da qual nenhuma outra depende. Pode haver uma ou várias, sem marcação e sem número obrigatório. Uma etapa de finalização, se existir, é uma `Step` comum.
-- **Ordem de declaração livre:** uma etapa pode vir antes das suas dependências. A ordem de `steps` é preservada e usada pelo `StepSelector`.
-- `InstanceOf` aceita só instâncias de `Step`, nunca `dict`, e as guarda sem cópia (`pipeline.steps[0] is step`), como o `StepSelector` exige.
+- **Ordem de declaração livre:** uma etapa pode vir antes das suas dependências. A ordem de `steps` é preservada e usada pelo `WorkflowRunner` para escolher entre as etapas prontas.
+- `InstanceOf` aceita só instâncias de `Step`, nunca `dict`, e as guarda sem cópia (`pipeline.steps[0] is step`).
 - **Regras verificadas na criação, nesta ordem.** Todas levantam `pydantic.ValidationError`. As regras 1–3 são conferidas pelo Pydantic nos campos. As 4–6 ficam num `model_validator(mode="after")`, que só roda se os campos forem válidos, e a primeira que falhar gera o erro, com os nomes envolvidos.
 
 | # | Regra | `type` ou mensagem de exemplo |
@@ -96,11 +107,9 @@ class Pipeline(BaseModel):
 
 ## Conclusão do workflow
 
-- **Fora do `Pipeline` e do `StepSelector`:** nenhum dos dois tem lógica de conclusão. Quem vai acompanhar a conclusão é o `WorkflowRunner`, ainda um esqueleto. A regra está na docstring de `WorkflowRunner.run` ([ADR 015](../adr/015-terminal-steps-without-finalization.md), itens 7–9).
-- **Sucesso:** **todas** as etapas do pipeline foram efetivamente concluídas com sucesso, num andamento consistente e sem etapas pendentes, em andamento ou com falha não resolvida. Todas as etapas são obrigatórias, porque não existe etapa opcional.
-- **Não bastam:**
-  - contar etapas (`len(completed_steps) == len(pipeline.steps)`), que pode dar falso positivo com etapas repetidas ou estranhas;
-  - receber uma lista vazia do `StepSelector`, que também aparece com etapas em andamento ou bloqueadas ([seleção de etapas](step-selector.md)).
+- **Fora do `Pipeline`:** ele não tem lógica de conclusão. Quem acompanha a conclusão é o `WorkflowRunner` ([ADR 015](../adr/015-terminal-steps-without-finalization.md), itens 7–9; [ADR 016](../adr/016-step-execution-and-workflow-runner.md)).
+- **Sucesso:** **todas** as etapas do pipeline foram efetivamente concluídas com sucesso. Todas as etapas são obrigatórias, porque não existe etapa opcional.
+- **Como o runner confere:** compara o conjunto de nomes concluídos com o de todos os nomes de `pipeline.steps`. Se faltar alguma, levanta `RuntimeError` com as que faltam. Uma falha de etapa interrompe antes, com `StepExecutionError`. Detalhes em [WorkflowRunner e execução das etapas](workflow-runner.md).
 - Visão geral no diagrama [arquitetura atual do pipeline](../diagrams/pipeline-architecture.md).
 
 ## Limitações
@@ -111,8 +120,8 @@ Aprovadas ou registradas pelo usuário em 26/11/2026 (ADR 012):
   - as referências de artefatos aceitam atribuição, então `step.input_artifacts[0].location = "x"` funciona;
   - os atributos dos componentes também podem ser alterados, como `ClassCountingComponent.classes`.
 
-  Uma execução ainda pode alterar uma referência ou um componente compartilhado.
-- **Sem `hash` com artefatos:** um `Step` que guarda referências de artefatos não pode ser chave de `dict` ou `set`. O `StepSelector` acompanha as etapas pelo `step_name` ([ADR 013](../adr/013-step-selection.md)).
+  Uma execução ainda pode alterar uma referência ou um componente compartilhado. Desde 04/12/2026 há um efeito verificado: se componente e `Step` compartilham a mesma referência, mudá-la depois da montagem passa despercebido pela conferência das saídas ([ADR 016](../adr/016-step-execution-and-workflow-runner.md)).
+- **Sem `hash` com artefatos:** um `Step` que guarda referências de artefatos não pode ser chave de `dict` ou `set`. O `WorkflowRunner` acompanha as etapas pelo `step_name`.
 - **Nomes não normalizados:** `"a"` e `" a"` são etapas diferentes.
 - **Busca de ciclos recursiva:** em cadeias muito longas, da ordem de mil etapas, deve falhar. Isso é **hipótese**, não testada.
 
@@ -133,12 +142,17 @@ detect ──┬──> visualize   (terminal)
 
 `visualize` e `count` são etapas terminais independentes desde 01/12/2026 (ADR 015). Antes, havia uma etapa `finalize` simulada que dependia das duas.
 
+A execução desse mesmo fluxo com componentes reais e o `FakeDetector`, gravando arquivos em diretório temporário, está em `tests/integration/workflow_runner/test_detection_flow.py` ([WorkflowRunner e execução das etapas](workflow-runner.md)).
+
 ## Testes (verificados em 01/12/2026)
+
+`test_step_execute.py` foi acrescentado e verificado em 04/12/2026.
 
 | Arquivo | Testes | O que cobre |
 |---|---:|---|
 | `tests/unit/pipeline/test_step.py` | 19 | campos e padrões; tipos recusados pelo Pydantic (`loc` e `type`): `component`, artefatos (inclusive `dict` e tupla mista), nome, listas, dependência que não é texto; nome em branco; autodependência; dependência repetida; campo desconhecido; imutabilidade |
 | `tests/unit/pipeline/test_pipeline.py` | 22 | aceitos: uma etapa, sequencial, várias etapas terminais, ramos independentes que nunca se juntam, ramos paralelos que se juntam, etapas desconectadas, declaração fora da ordem topológica; preservação das instâncias; recusados: identificador, `steps` vazio, lista, item que não é `Step`, `dict`, campo `finalization`, nomes duplicados, dependência inexistente, ciclos (dois e três passos, e ao lado de um ramo válido); imutabilidade |
 | `tests/unit/pipeline/test_example_pipeline.py` | 2 | exemplo aceito na ordem de declaração; `visualize` e `count` são as etapas terminais e dependem só de `detect` |
+| `tests/unit/pipeline/test_step_execute.py` | 13 | `Step.execute()`: entradas como lista e na ordem; várias entradas e saídas; conferência das saídas (instância equivalente aceita; nome, localização, tipo, quantidade e ordem divergentes recusados); limitações da conferência; falha no `prepare()`; `Step` inalterado |
 
-`tests/unit/pipeline/conftest.py` fornece um `PlaceholderComponent`, que só preenche o campo `component`.
+`tests/unit/pipeline/conftest.py` fornece um `PlaceholderComponent`, que só preenche o campo `component`, e, para `test_step_execute.py`, um `RecordingComponent` (registra as chamadas, devolve referências configuradas e falha sob demanda) e um `WritingComponent` (grava um texto na própria referência).

@@ -468,3 +468,13 @@ O texto original acima, incluindo os diagramas e as notas anteriores, continua s
 - **Etapas terminais:** são as etapas sem dependentes. Pode haver uma ou várias, sem marcação.
 - **Conclusão (seções 4 e 6, passos 9 e 10 da sequência):** o workflow termina com sucesso quando **todas** as etapas do pipeline foram concluídas com sucesso. O `WorkflowRunner` acompanha esse estado. A frase "a finalização executa necessariamente por último" deixa de valer. A distinção entre conclusão, etapas em andamento e bloqueio continua a cargo do `WorkflowRunner`, porque o retorno vazio do `StepSelector` não basta.
 - **A nota de 26/11/2026** sobre "a finalização como última etapa: nenhuma etapa depende dela, e todas têm caminho até ela" foi substituída. Essas regras foram removidas da validação.
+
+## Nota de 04/12/2026: `Step.execute()` e `WorkflowRunner` (ADR 016)
+
+O texto original acima, incluindo os diagramas e as notas anteriores, continua sem alterações. Por decisão do usuário ([ADR 016](016-step-execution-and-workflow-runner.md)):
+
+- **`ComponentExecutor` removido:** o `Step` executa o próprio componente com `Step.execute()`, que chama `prepare()` e `execute()` e confere as saídas contra `output_artifacts`. Os contratos dos componentes não mudam.
+- **`StepSelector` removido** (o [ADR 013](013-step-selection.md) foi substituído): a seleção das etapas prontas passou para o `WorkflowRunner`.
+- **`WorkflowRunner` implementado** em `mlops_workflows/workflow_runner/`, com `run(pipeline)`: execução sequencial, parada na primeira falha (`StepExecutionError`) e conferência explícita de conclusão.
+- **Diferenças em relação aos diagramas originais:** o runner não recebe o `Event` nem chama o `PipelineSelector`, que continua esqueleto; não há `ComponentExecutor` na sequência; o andamento (`started_steps`, `completed_steps`) é local ao runner.
+- **Continuam em aberto:** `Event` e `PipelineSelector`, a execução distribuída e concorrente (a coordenação remota da seção 4) e a passagem de artefatos entre etapas.

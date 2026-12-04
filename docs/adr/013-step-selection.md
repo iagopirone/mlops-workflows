@@ -7,7 +7,7 @@ tags:
 - pipeline
 - architecture
 - orchestration
-status: draft
+status: deprecated
 generated:
   by: human:iago.pirone
   at: "2026-11-30T13:19:34-03:00"
@@ -19,6 +19,8 @@ sources:
 ---
 
 # ADR 013 — Seleção de etapas prontas (StepSelector)
+
+> **Substituído** pelo [ADR 016](016-step-execution-and-workflow-runner.md) em 04/12/2026. O `StepSelector` e o `InvalidExecutionStateError` foram removidos; o texto abaixo fica como registro histórico.
 
 - **Status:** Aceito. O plano e os três ajustes (identidade, fixtures locais e tipos das listas) foram aprovados pelo usuário em 30/11/2026. Implementado e testado no mesmo dia. Versionado em 01/12/2026 na branch `feature/selecao-etapas`, em PR empilhado sobre o #12.
 - **Tarefa:** VISRES-308, lida no Jira em 30/11/2026.
@@ -97,3 +99,13 @@ Aprovado pelo usuário em 30/11/2026:
 - **Item 7:** a ordem passa a ser a de declaração de `pipeline.steps`, porque `all_steps` e a finalização foram removidos pelo [ADR 015](015-terminal-steps-without-finalization.md). Etapas terminais não têm tratamento especial.
 - A seleção, a identidade, as regras do andamento e o `@validate_call` (ADR 014) não mudam.
 - **Retorno vazio:** continua sem indicar conclusão. O workflow só termina com sucesso quando todas as etapas foram concluídas, e o `WorkflowRunner` acompanha esse estado.
+
+## Atualização de 04/12/2026 (ADR 016)
+
+- **Este ADR foi substituído por inteiro** pelo [ADR 016](016-step-execution-and-workflow-runner.md), por decisão do usuário. `mlops_workflows/step_selector/` e `tests/unit/step_selector/` foram removidos.
+- **O que continua:** a regra de seleção (itens 4 e 7: não iniciada, dependências concluídas, ordem de declaração de `pipeline.steps`) virou o método privado `WorkflowRunner._ready_steps`.
+- **O que deixa de existir:** a identidade obrigatória (item 5), a validação estrita do andamento e o `InvalidExecutionStateError` (item 9) e as listas recebidas de fora (itens 2 e 6). O runner cria o próprio andamento, em conjuntos locais de `step_name`.
+- **Consequências deste ADR:**
+  - a falha de etapa e a conclusão passaram a ser tratadas pelo runner, que para na primeira falha e confere a conclusão;
+  - a limitação para execução distribuída muda de forma, mas **continua em aberto**: não há mais identidade a mapear, e reconstruir o andamento a partir de mensagens segue sem decisão.
+- Os testes de seleção foram reaproveitados em `tests/unit/workflow_runner/test_workflow_runner.py`; os do andamento recebido de fora foram descartados.

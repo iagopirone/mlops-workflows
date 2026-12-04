@@ -82,6 +82,8 @@ class Step(BaseModel):  # strict, extra="forbid", frozen
     input_artifacts: tuple[InstanceOf[ArtifactReference], ...] = ()
     output_artifacts: tuple[InstanceOf[ArtifactReference], ...] = ()
 
+    def execute(self) -> list[ArtifactReference]: ...
+
 
 class Pipeline(BaseModel):  # strict, extra="forbid", frozen
     pipeline_id: str
@@ -91,28 +93,32 @@ class Pipeline(BaseModel):  # strict, extra="forbid", frozen
 - Erros de tipo e de estrutura levantam `pydantic.ValidationError` ([ADR 014](../adr/014-pydantic-pipeline-layer.md)).
 - `InstanceOf` aceita só instâncias e as guarda sem cópia.
 - Não existe `finalization` nem `all_steps`. Todas as etapas estão em `steps`, e pode haver várias etapas terminais ([ADR 015](../adr/015-terminal-steps-without-finalization.md)).
-- A conclusão do workflow não é decidida aqui.
+- **`Step.execute()`** ([ADR 016](../adr/016-step-execution-and-workflow-runner.md)):
+  - chama `component.execute(component.prepare(list(input_artifacts)))`, com as entradas na ordem de declaração;
+  - confere as referências devolvidas contra `output_artifacts` (mesmo tipo, `name` e `location`, na mesma ordem e quantidade) e levanta `ValueError` se divergirem;
+  - não altera o `Step` e propaga as exceções do componente sem embrulhar.
+- A conclusão do workflow não é decidida aqui, e sim no `WorkflowRunner`.
 - Regras e testes em [pipeline e etapas](pipeline.md).
 
-## `StepSelector` (`mlops_workflows/step_selector/step_selector.py`)
+## `WorkflowRunner` (`mlops_workflows/workflow_runner/workflow_runner.py`)
 
 ```python
-class StepSelector:
+class WorkflowRunner:
     @validate_call(config=ConfigDict(strict=True))
-    def execute(
-        self,
-        pipeline: InstanceOf[Pipeline],
-        started_steps: list[InstanceOf[Step]],
-        completed_steps: list[InstanceOf[Step]],
-    ) -> list[Step]: ...
+    def run(self, pipeline: InstanceOf[Pipeline]) -> None: ...
+
+
+class StepExecutionError(RuntimeError):
+    step_name: str
 ```
 
-- Devolve as etapas não iniciadas cujas dependências estão todas concluídas, na ordem de declaração de `pipeline.steps`. Não guarda estado e não executa nada. Etapas terminais não têm tratamento especial ([ADR 015](../adr/015-terminal-steps-without-finalization.md)).
-- `started_steps` é cumulativo: toda etapa concluída também consta como iniciada.
-- As etapas recebidas precisam ser as próprias instâncias do pipeline (identidade); a seleção compara por `step_name`.
-- `[]` significa tudo concluído **ou** nada pode começar agora; quem distingue é o chamador. O workflow só termina com sucesso quando **todas** as etapas foram concluídas, e o `WorkflowRunner` acompanha esse estado.
-- Andamento inconsistente levanta `InvalidExecutionStateError(ValueError)`; tipos errados (inclusive listas que não são `list`) levantam `pydantic.ValidationError`, por `@validate_call` ([ADR 014](../adr/014-pydantic-pipeline-layer.md)).
-- Detalhes em [seleção de etapas](step-selector.md) e no [ADR 013](../adr/013-step-selection.md).
+- Executa as etapas não iniciadas cujas dependências estão todas concluídas, na ordem de declaração de `pipeline.steps`, uma por vez, com `step.execute()`. Etapas terminais não têm tratamento especial ([ADR 015](../adr/015-terminal-steps-without-finalization.md)).
+- O andamento é local a cada `run`, por `step_name`; o runner não guarda estado.
+- A primeira falha vira `StepExecutionError(step_name)`, com a exceção original em `__cause__`, e nenhuma etapa nova é iniciada.
+- Ao final, confere que **todas** as etapas foram concluídas; senão, `RuntimeError` com as que faltam.
+- Argumento que não é `Pipeline` levanta `pydantic.ValidationError` (`loc` `(1,)`).
+- Não recebe `Event` nem usa o `PipelineSelector`.
+- Substitui o `StepSelector` e o `ComponentExecutor`, removidos. Detalhes em [WorkflowRunner e execução das etapas](workflow-runner.md) e no [ADR 016](../adr/016-step-execution-and-workflow-runner.md).
 
 ## Interfaces de modelo (injetadas pelo construtor)
 
