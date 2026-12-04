@@ -49,7 +49,7 @@ Workflow modular de inferência de ML em Python, com componentes intercambiávei
   - não calcula AP/mAP.
 - Imagens: `np.ndarray` BGR (OpenCV).
 - **`Step`/`Pipeline` (VISRES-305; revisto em 01/12/2026):** ficam em `mlops_workflows/pipeline/`. São modelos Pydantic estritos e imutáveis na estrutura (`frozen`, tuplas; imutabilidade rasa) ([ADR 014](adr/014-pydantic-pipeline-layer.md)), e tipo e estrutura levantam `ValidationError`. `depends_on` guarda **identificadores**. **`Pipeline(pipeline_id, steps)`, sem finalização e sem `all_steps`** ([ADR 015](adr/015-terminal-steps-without-finalization.md)): todas as etapas são iguais, pode haver várias etapas terminais, e a ordem de declaração é livre. O workflow só termina com sucesso quando todas as etapas foram concluídas, estado acompanhado pelo `WorkflowRunner`. Veja [pipeline](references/pipeline.md) e [ADR 012](adr/012-pipeline-structure-validation.md).
-- **`Step.execute()` e `WorkflowRunner` (04/12/2026, [ADR 016](adr/016-step-execution-and-workflow-runner.md), sem commit):**
+- **`Step.execute()` e `WorkflowRunner` (04/12/2026, [ADR 016](adr/016-step-execution-and-workflow-runner.md), commit `e17aa11`, PR #16):**
   - `Step.execute()` chama `component.prepare(list(input_artifacts))` e depois `component.execute(...)`, e confere as referências devolvidas contra `output_artifacts` (`ValueError` se divergirem). Os contratos dos componentes não mudaram;
   - `WorkflowRunner.run(pipeline)` fica em `mlops_workflows/workflow_runner/`: seleciona as etapas não iniciadas com dependências concluídas, na ordem de declaração; executa em sequência; para na primeira falha com `StepExecutionError(step_name)`; confere que todas as etapas concluíram;
   - o `StepSelector`, o `InvalidExecutionStateError` e o `ComponentExecutor` foram **removidos** (o [ADR 013](adr/013-step-selection.md) foi substituído).
@@ -57,14 +57,13 @@ Workflow modular de inferência de ML em Python, com componentes intercambiávei
 
 ## 3. Estado do Git (04/12/2026)
 
-- **04/12/2026: branch atual `feature/workflow-runner`**, criada a partir de `docs/visao-arquitetura` (`f75fdfb`). Ainda não tem commit próprio nem push.
+- **Branch atual: `test/integracao-workflow`**, criada a partir de `feature/workflow-runner` (`e17aa11`), sem upstream. Tem o commit `cd7ef1e`, com os testes de integração do fluxo pelo runner, o marcador `real_model` e a documentação ([plano](plans/2026-12-04-plan-integration-tests.md)). A reclassificação R1 está **sem commit**: testes movidos de `tests/unit/artifacts/` para `tests/integration/artifacts/` e o `tests/conftest.py` novo. Nenhum código de produção foi alterado.
+- **PRs empilhados abertos:**
+  - **#15:** `docs/visao-arquitetura` (`f75fdfb`, documentação de 02/12/2026) → `rc`;
+  - **#16:** `feature/workflow-runner` (`e17aa11`, migração do ADR 016, VISRES-309 e VISRES-307) → `docs/visao-arquitetura`;
+  - o próximo PR, da `test/integracao-workflow`, terá base `feature/workflow-runner`.
 - **A `rc` já tem os PRs #12 e #13 mesclados** (`origin/rc` em `fe32101`, conferido com `git fetch` em 04/12/2026).
-- **`docs/visao-arquitetura`** tem um commit, `f75fdfb`, com a documentação de 02/12/2026 sobre a `rc`. **Ainda sem push nem PR.**
-- **Alterações não commitadas na `feature/workflow-runner`** (migração do ADR 016):
-  - código: `mlops_workflows/pipeline/step.py`, `mlops_workflows/domain.py`, o pacote novo `mlops_workflows/workflow_runner/` e a remoção de `mlops_workflows/step_selector/`;
-  - testes: `tests/unit/pipeline/conftest.py`, `tests/unit/pipeline/test_step_execute.py`, `tests/unit/workflow_runner/`, `tests/integration/workflow_runner/` e a remoção de `tests/unit/step_selector/`;
-  - documentação: listada no [log](log.md#2026-12-04).
-- **Push:** o upstream da `docs/visao-arquitetura` aponta para `origin/rc`, criado automaticamente pelo `git switch -c`, e o `push.default` é o padrão `simple`. Use `git push -u origin <branch>`.
+- **Push:** use `git push -u origin <branch>`. O `git switch -c` pode criar um upstream errado (aconteceu com a `docs/visao-arquitetura`, que apontava para `origin/rc` e foi corrigida no push).
 - **Backup antes da migração**, fora do Git: `outputs/backups/2026-12-04-pre-migracao/`, com `SHA256SUMS`. Ele inclui o subpacote experimental apagado na migração.
 - `experiments/` agora tem 43 arquivos versionados, vindos da `rc`. Voltar para uma branch antiga sem eles os removeria do disco; eles podem ser recuperados pelo Git.
 
@@ -127,7 +126,8 @@ Estado anterior (19/11/2026):
 | `ClassCountingComponent` + artefato `ClassCount` (VISRES-337, 23/11/2026) | 48 testes novos; suíte 357 passed + 1 skipped; experimentos 332 + 1 skipped; exemplo executado com `--detections` sobre JSONs reais já salvos ([contagem](references/component-class-counting.md)) |
 | `Step` + `Pipeline` validados na criação (VISRES-305, 26/11/2026; versionado no PR #12) | 37 testes novos; suíte 394 passed + 1 skipped (sem ONNX; não repetido com modelo real após o ajuste final); experimentos 332 + 1 skipped; ruff e okf_lint OK ([pipeline](references/pipeline.md)) |
 | `StepSelector` (VISRES-308, 30/11/2026; versionado em 01/12/2026 na `feature/selecao-etapas`) | 30 testes novos; suíte 424 passed + 1 skipped, sem modelos reais; ruff (arquivos versionados e novos) e okf_lint OK ([seleção de etapas](references/step-selector.md)) |
-| `Step.execute()` + `WorkflowRunner` (ADR 016, 04/12/2026; sem commit) | 35 testes (13 + 18 + 4 de integração com componentes reais e `FakeDetector`); suíte 435 passed + 1 skipped; com o YOLO ONNX real em CPU, 436 passed; experimentos 332 + 1 skipped; ruff e okf_lint OK ([WorkflowRunner](references/workflow-runner.md)) |
+| `Step.execute()` + `WorkflowRunner` (ADR 016, 04/12/2026; commit `e17aa11`, PR #16) | 35 testes (13 + 18 + 4 de integração com componentes reais e `FakeDetector`); suíte 435 passed + 1 skipped; com o YOLO ONNX real em CPU, 436 passed; experimentos 332 + 1 skipped; ruff e okf_lint OK ([WorkflowRunner](references/workflow-runner.md)) |
+| Testes de integração do fluxo pelo runner (T1–T12, 04/12/2026; commit `cd7ef1e`) | 14 testes novos, de 436 para 450 (13 determinísticos e 1 `real_model`); suíte 448 passed + 2 skipped; com o YOLO real, 450 passed; experimentos 332 + 1 skipped; ruff e okf_lint OK ([suíte de testes](references/test-suite.md)) |
 | Validador `scripts/okf_lint.py` | 35 testes em `tests/unit/scripts/`, incluindo um que valida o `docs/` real; exige links relativos (ADR 008) |
 
 ## 5. Em andamento e pendente
@@ -136,7 +136,8 @@ Estado anterior (19/11/2026):
 - **VISRES-305: revisão de 01/12/2026 (ADRs 014 e 015) versionada no PR #12**, que volta a aguardar revisão. O status no Jira não foi alterado.
 - **Pydantic nos componentes (proposta, depende de aprovação):** os componentes ainda conferem tipos com `isinstance`/`TypeError`.
 - **VISRES-308: versionada em 01/12/2026** na `feature/selecao-etapas`, em PR empilhado sobre o #12, aguardando revisão. O status no Jira não foi alterado.
-- **VISRES-309 e VISRES-307 (04/12/2026):** implementadas pelo ADR 016 na `feature/workflow-runner`, **aguardando a revisão do usuário antes dos commits**. O status no Jira não foi alterado.
+- **VISRES-309 e VISRES-307 (04/12/2026):** implementadas pelo ADR 016, commit `e17aa11`, PR #16 aberto; comentário com o link do PR nas duas tarefas. O status no Jira não foi alterado.
+- **Testes de integração (04/12/2026):** T1–T12 aprovados e commitados em `cd7ef1e`. A reclassificação R1, com o critério do [plano](plans/2026-12-04-plan-integration-tests.md#4-critério-de-classificação-r1) e incluindo o relatório (aprovado pelo usuário), está feita e verificada, **aguardando a revisão antes do segundo commit**. O R2 não foi aprovado.
 - **Próximas tarefas do Jira sugeridas:** 303 (`Event`), 306 (`PipelineRepository`), 304 (`Step`: falta decidir quem guarda as saídas de cada execução) e 310 (`PipelineSelector`). A 307 e a 309 foram cobertas pelo ADR 016.
 - **Aguardando o usuário:**
   1. Aprovar o resultado da reorganização.
@@ -154,7 +155,11 @@ Estado anterior (19/11/2026):
 
 ## 6. Última tarefa executada
 
-04/12/2026: **migração definitiva para `Step.execute()` + `WorkflowRunner`** ([ADR 016](adr/016-step-execution-and-workflow-runner.md)), depois do [experimento](reports/2026-12-04-step-execution-experiment.md) aprovado pelo usuário. Antes, com autorização, a documentação de 02/12/2026 foi separada no commit `f75fdfb` (`docs/visao-arquitetura`), com backup verificado por `SHA256SUMS`. Resultados: suíte 435 passed + 1 skipped; 436 passed com o YOLO ONNX real em CPU (só no teste do detector); fluxo completo com o YOLO real pelo `WorkflowRunner` num script fora do repositório, com os arquivos idênticos aos da demonstração de 02/12/2026; os diagramas Mermaid alterados não foram renderizados (sem ferramenta no ambiente); experimentos 332 + 1 skipped; ruff e okf_lint OK. **Nada commitado na `feature/workflow-runner`.** Veja o [log](log.md#2026-12-04).
+04/12/2026: **reclassificação R1.** Foram movidos 30 casos de `tests/unit/artifacts/` para `tests/integration/artifacts/`, com o corpo idêntico (conferido pela árvore sintática) e o total inalterado (450). As fixtures do relatório e a `detections` foram para `tests/conftest.py`, sem `autouse`. Suíte: 448 passed + 2 skipped; 450 passed com o YOLO real; experimentos: 332 + 1 skipped; ruff, okf_lint e `git diff --check` OK. **Sem commit; aguardando a revisão do usuário.** Detalhes na [suíte de testes](references/test-suite.md#resultados-verificados-em-04122026-reclassificação-r1).
+
+04/12/2026 (manhã): **testes de integração do fluxo pelo `WorkflowRunner`** ([plano aprovado](plans/2026-12-04-plan-integration-tests.md)). Foram 14 testes novos (T1–T12), com o `conftest.py` compartilhado do runner e o marcador `real_model`, aplicado também ao teste existente do detector. Resultados: suíte 448 passed + 2 skipped; com o YOLO real (`--offline --no-sync`), `-m real_model` deu 2 passed, e a suíte inteira, 450 passed; experimentos 332 + 1 skipped; ruff, okf_lint e `git diff --check` OK. Os problemas arquiteturais A1–A5 foram registrados, sem resolver. Aprovado e commitado em `cd7ef1e`. Veja o [log](log.md#2026-12-04).
+
+04/12/2026: **migração definitiva para `Step.execute()` + `WorkflowRunner`** ([ADR 016](adr/016-step-execution-and-workflow-runner.md)), depois do [experimento](reports/2026-12-04-step-execution-experiment.md) aprovado pelo usuário. Antes, com autorização, a documentação de 02/12/2026 foi separada no commit `f75fdfb` (`docs/visao-arquitetura`), com backup verificado por `SHA256SUMS`. Resultados: suíte 435 passed + 1 skipped; 436 passed com o YOLO ONNX real em CPU (só no teste do detector); fluxo completo com o YOLO real pelo `WorkflowRunner` num script fora do repositório, com os arquivos idênticos aos da demonstração de 02/12/2026; os diagramas Mermaid alterados não foram renderizados (sem ferramenta no ambiente); experimentos 332 + 1 skipped; ruff e okf_lint OK. Commitada em `e17aa11` e publicada no PR #16 (a documentação de 02/12/2026, no PR #15). Veja o [log](log.md#2026-12-04).
 
 02/12/2026 (tarde): **diagramas renderizados com o Mermaid CLI e revisados**, e material da apresentação preparado fora do Git em `/home/visioer/Projetos/apresentacao-mlops-workflows/` (diagramas, resultados reais, script e roteiro). Veja o [log](log.md#2026-12-02).
 
@@ -263,13 +268,20 @@ Veja o [log](log.md) para o histórico completo.
   - execução distribuída e concorrente estão **fora do escopo**.
 
   Veja [WorkflowRunner](references/workflow-runner.md).
+- **Problemas arquiteturais registrados pelos testes de integração (04/12/2026), sem resolver:**
+  - A1: o `Pipeline` não confere a ordem nem o tipo das entradas contra o componente; o erro só aparece na execução, depois de etapas anteriores gravarem;
+  - A2: a mesma instância de componente em duas etapas grava no mesmo `output_reference`, e o erro só é detectado depois da escrita;
+  - A3 a A5: passagem não conferida, caminhos fixos e falta de *rollback* (já existiam), `prepare` do detector com `np.ndarray` e `isinstance` nos componentes, e nenhuma ferramenta de cobertura.
+
+  Veja o [plano](plans/2026-12-04-plan-integration-tests.md#7-problemas-arquiteturais-registrados-não-resolvidos).
 
 ## 9. Próxima ação concreta
 
-**Agora (04/12/2026):** o usuário revisa a migração do ADR 016 na `feature/workflow-runner`. **Nenhum commit antes disso.** Depois, só com autorização:
-1. push e PR da `docs/visao-arquitetura` (base `rc`);
-2. commits da migração (código e testes; documentação), citando a VISRES-309 e a VISRES-307, e PR empilhado sobre a `docs/visao-arquitetura`;
-3. comentário nas tarefas do Jira.
+**Agora (04/12/2026):** o usuário revisa a reclassificação R1, que está **sem commit** na `test/integracao-workflow`. Os testes T1–T12 já estão no commit `cd7ef1e`. Depois, só com autorização:
+1. commit 2: a reclassificação R1 e a documentação dela;
+2. push e PR empilhado sobre a `feature/workflow-runner` (PR #16).
+
+A migração do ADR 016 (`e17aa11`, PR #16) e a documentação de 02/12/2026 (`f75fdfb`, PR #15) já estão publicadas.
 
 Cuidados nos commits:
 - os hooks do pre-commit rodam a suíte no working tree, e o `test_real_docs_bundle_is_valid` valida o `docs/` real;
@@ -339,6 +351,7 @@ Histórico da frente anterior:
 
 - Visão geral para o time (02/12/2026): `docs/diagrams/architecture-overview.md`.
 - Execução e coordenação (ADR 016, 04/12/2026): `mlops_workflows/pipeline/step.py` (`execute`), `mlops_workflows/workflow_runner/{workflow_runner,step_execution_error}.py`, `tests/unit/pipeline/test_step_execute.py`, `tests/unit/workflow_runner/` (`conftest.py`, `test_workflow_runner.py`), `tests/integration/workflow_runner/test_detection_flow.py`. O `StepSelector` (VISRES-308) foi removido; o código antigo está no Git (`fe32101`).
+- Testes de integração do fluxo pelo runner (04/12/2026): [plano](plans/2026-12-04-plan-integration-tests.md), `tests/integration/workflow_runner/` (`conftest.py`, `test_detection_flow.py`, `test_text_flow.py`, `test_artifact_passing.py`, `test_failures_and_reruns.py`, `test_real_detection_flow.py`), `tests/integration/examples/test_demo_class_counting.py`, marcador `real_model` em `pyproject.toml`.
 - Experimento e backup (04/12/2026): [plano](plans/2026-12-04-plan-step-execution-experiment.md), [relatório](reports/2026-12-04-step-execution-experiment.md), `outputs/backups/2026-12-04-pre-migracao/` (fora do Git).
 - Pipeline (VISRES-305): `mlops_workflows/pipeline/{step,pipeline}.py` (Pydantic e sem finalização desde 01/12/2026; `invalid_pipeline_error.py` removido), `mlops_workflows/domain.py`, `tests/unit/pipeline/` (`conftest.py`, `test_step.py`, `test_pipeline.py`, `test_example_pipeline.py`).
 - Contagem de classes (VISRES-337): `mlops_workflows/artifacts/class_count/`, `mlops_workflows/components/class_counting/`, `examples/demo_class_counting.py`, testes em `tests/{unit,integration}/components/class_counting/` e `tests/unit/artifacts/class_count/`.

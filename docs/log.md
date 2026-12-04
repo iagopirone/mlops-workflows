@@ -4,7 +4,41 @@ Entradas da mais recente para a mais antiga. Datas absolutas. Formato e regras e
 
 ## 2026-12-04
 
-**Migração definitiva: `Step.execute()` + `WorkflowRunner`; `StepSelector` e `ComponentExecutor` removidos** ([ADR 016](adr/016-step-execution-and-workflow-runner.md); VISRES-309 e VISRES-307; plano de migração aprovado pelo usuário; **sem commit**, aguardando revisão)
+**Reclassificação R1 dos testes de artefatos** ([plano](plans/2026-12-04-plan-integration-tests.md#5-análise-individual-do-r1), aprovada pelo usuário, incluindo o relatório; **sem commit**, aguardando revisão)
+
+- Foram movidos 30 casos coletados, em 7 arquivos, de `tests/unit/artifacts/` para `tests/integration/artifacts/` (detecção, texto, contagem e relatório). Os arquivos inteiros foram movidos com `mv`; os arquivos mistos foram divididos sem alterar nenhum teste.
+- **Fixtures:** `tests/unit/artifacts/report/conftest.py` foi para `tests/conftest.py`, o menor escopo comum entre unidade e integração. Antes, conferimos que o destino não existia, que não havia `autouse` nem hooks e que nenhum outro teste pedia fixtures com os mesmos nomes. A fixture `detections` foi para o mesmo arquivo. O ajudante `_reference`, de duas linhas, ficou duplicado e está registrado.
+- **Conferência:**
+  - a coleta tem os mesmos 450 IDs antes e depois, desconsiderando a pasta;
+  - a árvore sintática de cada função e fixture movida é idêntica à do `HEAD`.
+- **Validação:**
+  - suíte: 448 passed + 2 skipped;
+  - com o YOLO real: 450 passed, e só `-m real_model`, 2 passed;
+  - experimentos: 332 + 1 skipped;
+  - `ruff check` e `ruff format --check` (192 arquivos), `okf_lint` e `git diff --check`: OK.
+- **Documentação:** [suíte de testes](references/test-suite.md), [plano](plans/2026-12-04-plan-integration-tests.md), [estrutura](references/repository-structure.md), [status](references/status.md) e [handoff](handoff.md).
+
+**Testes de integração do fluxo pelo `WorkflowRunner`** ([plano](plans/2026-12-04-plan-integration-tests.md), aprovado pelo usuário com as decisões 1–9; branch `test/integracao-workflow`, criada a partir de `e17aa11`; commit `cd7ef1e`)
+
+- **Testes:** 14 novos, de 436 para 450 (13 determinísticos e 1 `real_model`), todos com os componentes reais e simuladores só para os modelos:
+  - `tests/integration/workflow_runner/conftest.py`: `FakeDetector` configurável, imagem de exemplo e construtor do pipeline, expostos como fixtures; `test_detection_flow.py` passou a usá-los;
+  - T1–T2 (texto), T3–T5 (passagem de artefatos), T6–T8 (falhas e reexecuções; o T7 tem as variantes de repetibilidade e de atualização depois de uma mudança na entrada), T9, T9b e T11 (zero detecções, saída divergente, JPEG);
+  - T10: YOLO real pelo runner, comparado byte a byte com o encadeamento manual;
+  - T12: `examples/demo_class_counting.py --detections` como comando.
+- **Configuração:** marcador `real_model` em `pyproject.toml`, aplicado também ao teste existente do detector. Nenhuma dependência nova; nenhum código de produção alterado.
+- **Verificação:**
+  - suíte: 448 passed + 2 skipped;
+  - com o YOLO real (`uv run --offline --no-sync`): `-m real_model` deu 2 passed e 448 deselected, e a suíte inteira deu 450 passed;
+  - experimentos: 332 passed + 1 skipped (o `E2E_ALLOW_REAL_MODELS` não foi autorizado);
+  - `ruff check` e `ruff format --check` (incluindo `examples` e `docs`), `okf_lint` e `git diff --check`: OK. Duas assinaturas foram ajustadas à mão para o formato.
+- **Registrado sem resolver:**
+  - problemas arquiteturais A1–A5;
+  - redundâncias entre os testes de integração dos componentes e os do runner (R2 não aprovado);
+  - o `FakeDetector` definido em 5 arquivos.
+- **Documentação:** [plano](plans/2026-12-04-plan-integration-tests.md) e índice, [suíte de testes](references/test-suite.md) (critério de classificação e marcador), [testar localmente](playbooks/test-locally.md), [estrutura](references/repository-structure.md), [status](references/status.md), [handoff](handoff.md) e [proveniência](references/provenance.md). A informação desatualizada sobre a migração "sem commit" foi corrigida: ela está em `e17aa11` (PR #16), e a documentação de 02/12/2026, no PR #15.
+- A reclassificação R1 foi feita depois, em mudança separada (entrada acima).
+
+**Migração definitiva: `Step.execute()` + `WorkflowRunner`; `StepSelector` e `ComponentExecutor` removidos** ([ADR 016](adr/016-step-execution-and-workflow-runner.md); VISRES-309 e VISRES-307; plano de migração aprovado pelo usuário; commit `e17aa11` na `feature/workflow-runner`, PR #16)
 
 - **Experimento antes da decisão** ([plano](plans/2026-12-04-plan-step-execution-experiment.md), [relatório](reports/2026-12-04-step-execution-experiment.md)):
   - foi feito num subpacote experimental isolado, só com arquivos novos;
