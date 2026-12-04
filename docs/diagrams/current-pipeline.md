@@ -20,6 +20,8 @@ sources:
   title: Evidências da conversa de desenvolvimento
 ---
 
+> Para a visão de todas as camadas e o estado de integração de cada peça (rc ou PR aberto), veja a [visão geral da arquitetura](architecture-overview.md) (02/12/2026).
+
 # Diagramas do ADR 001
 
 | Arquivo | Finalidade | Situação |
