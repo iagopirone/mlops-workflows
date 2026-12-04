@@ -57,7 +57,7 @@ Workflow modular de inferência de ML em Python, com componentes intercambiávei
 
 ## 3. Estado do Git (04/12/2026)
 
-- **Branch atual: `test/integracao-workflow`**, criada a partir de `feature/workflow-runner` (`e17aa11`), sem upstream. Tem alterações **não commitadas**: os testes de integração do fluxo pelo runner, o marcador `real_model` em `pyproject.toml` e a documentação ([plano](plans/2026-12-04-plan-integration-tests.md)). Nenhum código de produção foi alterado.
+- **Branch atual: `test/integracao-workflow`**, criada a partir de `feature/workflow-runner` (`e17aa11`), sem upstream. Tem o commit `cd7ef1e`, com os testes de integração do fluxo pelo runner, o marcador `real_model` e a documentação ([plano](plans/2026-12-04-plan-integration-tests.md)). A reclassificação R1 está **sem commit**: testes movidos de `tests/unit/artifacts/` para `tests/integration/artifacts/` e o `tests/conftest.py` novo. Nenhum código de produção foi alterado.
 - **PRs empilhados abertos:**
   - **#15:** `docs/visao-arquitetura` (`f75fdfb`, documentação de 02/12/2026) → `rc`;
   - **#16:** `feature/workflow-runner` (`e17aa11`, migração do ADR 016, VISRES-309 e VISRES-307) → `docs/visao-arquitetura`;
@@ -127,7 +127,7 @@ Estado anterior (19/11/2026):
 | `Step` + `Pipeline` validados na criação (VISRES-305, 26/11/2026; versionado no PR #12) | 37 testes novos; suíte 394 passed + 1 skipped (sem ONNX; não repetido com modelo real após o ajuste final); experimentos 332 + 1 skipped; ruff e okf_lint OK ([pipeline](references/pipeline.md)) |
 | `StepSelector` (VISRES-308, 30/11/2026; versionado em 01/12/2026 na `feature/selecao-etapas`) | 30 testes novos; suíte 424 passed + 1 skipped, sem modelos reais; ruff (arquivos versionados e novos) e okf_lint OK ([seleção de etapas](references/step-selector.md)) |
 | `Step.execute()` + `WorkflowRunner` (ADR 016, 04/12/2026; commit `e17aa11`, PR #16) | 35 testes (13 + 18 + 4 de integração com componentes reais e `FakeDetector`); suíte 435 passed + 1 skipped; com o YOLO ONNX real em CPU, 436 passed; experimentos 332 + 1 skipped; ruff e okf_lint OK ([WorkflowRunner](references/workflow-runner.md)) |
-| Testes de integração do fluxo pelo runner (T1–T12, 04/12/2026; sem commit na `test/integracao-workflow`) | 14 testes novos, de 436 para 450 (13 determinísticos e 1 `real_model`); suíte 448 passed + 2 skipped; com o YOLO real, 450 passed; experimentos 332 + 1 skipped; ruff e okf_lint OK ([suíte de testes](references/test-suite.md)) |
+| Testes de integração do fluxo pelo runner (T1–T12, 04/12/2026; commit `cd7ef1e`) | 14 testes novos, de 436 para 450 (13 determinísticos e 1 `real_model`); suíte 448 passed + 2 skipped; com o YOLO real, 450 passed; experimentos 332 + 1 skipped; ruff e okf_lint OK ([suíte de testes](references/test-suite.md)) |
 | Validador `scripts/okf_lint.py` | 35 testes em `tests/unit/scripts/`, incluindo um que valida o `docs/` real; exige links relativos (ADR 008) |
 
 ## 5. Em andamento e pendente
@@ -137,7 +137,7 @@ Estado anterior (19/11/2026):
 - **Pydantic nos componentes (proposta, depende de aprovação):** os componentes ainda conferem tipos com `isinstance`/`TypeError`.
 - **VISRES-308: versionada em 01/12/2026** na `feature/selecao-etapas`, em PR empilhado sobre o #12, aguardando revisão. O status no Jira não foi alterado.
 - **VISRES-309 e VISRES-307 (04/12/2026):** implementadas pelo ADR 016, commit `e17aa11`, PR #16 aberto; comentário com o link do PR nas duas tarefas. O status no Jira não foi alterado.
-- **Testes de integração (04/12/2026):** T1–T12 implementados e verificados na `test/integracao-workflow`, **aguardando a revisão do usuário**. Depois: a reclassificação R1, num commit separado, com o critério do [plano](plans/2026-12-04-plan-integration-tests.md#4-critério-de-classificação-r1). A exceção do relatório (`test_execution_report_reference.py`, que depende das fixtures compartilhadas) aguarda decisão. O R2 não foi aprovado.
+- **Testes de integração (04/12/2026):** T1–T12 aprovados e commitados em `cd7ef1e`. A reclassificação R1, com o critério do [plano](plans/2026-12-04-plan-integration-tests.md#4-critério-de-classificação-r1) e incluindo o relatório (aprovado pelo usuário), está feita e verificada, **aguardando a revisão antes do segundo commit**. O R2 não foi aprovado.
 - **Próximas tarefas do Jira sugeridas:** 303 (`Event`), 306 (`PipelineRepository`), 304 (`Step`: falta decidir quem guarda as saídas de cada execução) e 310 (`PipelineSelector`). A 307 e a 309 foram cobertas pelo ADR 016.
 - **Aguardando o usuário:**
   1. Aprovar o resultado da reorganização.
@@ -155,7 +155,9 @@ Estado anterior (19/11/2026):
 
 ## 6. Última tarefa executada
 
-04/12/2026 (manhã): **testes de integração do fluxo pelo `WorkflowRunner`** ([plano aprovado](plans/2026-12-04-plan-integration-tests.md)). Foram 14 testes novos (T1–T12), com o `conftest.py` compartilhado do runner e o marcador `real_model`, aplicado também ao teste existente do detector. Resultados: suíte 448 passed + 2 skipped; com o YOLO real (`--offline --no-sync`), `-m real_model` deu 2 passed, e a suíte inteira, 450 passed; experimentos 332 + 1 skipped; ruff, okf_lint e `git diff --check` OK. Os problemas arquiteturais A1–A5 foram registrados, sem resolver. **Sem commit; aguardando a revisão do usuário.** A reclassificação R1 ainda não foi feita. Veja o [log](log.md#2026-12-04).
+04/12/2026: **reclassificação R1.** Foram movidos 30 casos de `tests/unit/artifacts/` para `tests/integration/artifacts/`, com o corpo idêntico (conferido pela árvore sintática) e o total inalterado (450). As fixtures do relatório e a `detections` foram para `tests/conftest.py`, sem `autouse`. Suíte: 448 passed + 2 skipped; 450 passed com o YOLO real; experimentos: 332 + 1 skipped; ruff, okf_lint e `git diff --check` OK. **Sem commit; aguardando a revisão do usuário.** Detalhes na [suíte de testes](references/test-suite.md#resultados-verificados-em-04122026-reclassificação-r1).
+
+04/12/2026 (manhã): **testes de integração do fluxo pelo `WorkflowRunner`** ([plano aprovado](plans/2026-12-04-plan-integration-tests.md)). Foram 14 testes novos (T1–T12), com o `conftest.py` compartilhado do runner e o marcador `real_model`, aplicado também ao teste existente do detector. Resultados: suíte 448 passed + 2 skipped; com o YOLO real (`--offline --no-sync`), `-m real_model` deu 2 passed, e a suíte inteira, 450 passed; experimentos 332 + 1 skipped; ruff, okf_lint e `git diff --check` OK. Os problemas arquiteturais A1–A5 foram registrados, sem resolver. Aprovado e commitado em `cd7ef1e`. Veja o [log](log.md#2026-12-04).
 
 04/12/2026: **migração definitiva para `Step.execute()` + `WorkflowRunner`** ([ADR 016](adr/016-step-execution-and-workflow-runner.md)), depois do [experimento](reports/2026-12-04-step-execution-experiment.md) aprovado pelo usuário. Antes, com autorização, a documentação de 02/12/2026 foi separada no commit `f75fdfb` (`docs/visao-arquitetura`), com backup verificado por `SHA256SUMS`. Resultados: suíte 435 passed + 1 skipped; 436 passed com o YOLO ONNX real em CPU (só no teste do detector); fluxo completo com o YOLO real pelo `WorkflowRunner` num script fora do repositório, com os arquivos idênticos aos da demonstração de 02/12/2026; os diagramas Mermaid alterados não foram renderizados (sem ferramenta no ambiente); experimentos 332 + 1 skipped; ruff e okf_lint OK. Commitada em `e17aa11` e publicada no PR #16 (a documentação de 02/12/2026, no PR #15). Veja o [log](log.md#2026-12-04).
 
@@ -275,10 +277,9 @@ Veja o [log](log.md) para o histórico completo.
 
 ## 9. Próxima ação concreta
 
-**Agora (04/12/2026):** o usuário revisa os testes de integração (T1–T12) na `test/integracao-workflow`. **Nenhum commit antes disso.** Depois, só com autorização:
-1. commit 1: testes novos, marcador `real_model` e documentação;
-2. reclassificação R1 (mover os testes de artefato com arquivo real de `tests/unit/artifacts/` para `tests/integration/artifacts/`, conforme a análise do [plano](plans/2026-12-04-plan-integration-tests.md#5-análise-individual-do-r1)), validada e num commit separado;
-3. push e PR empilhado sobre a `feature/workflow-runner` (PR #16).
+**Agora (04/12/2026):** o usuário revisa a reclassificação R1, que está **sem commit** na `test/integracao-workflow`. Os testes T1–T12 já estão no commit `cd7ef1e`. Depois, só com autorização:
+1. commit 2: a reclassificação R1 e a documentação dela;
+2. push e PR empilhado sobre a `feature/workflow-runner` (PR #16).
 
 A migração do ADR 016 (`e17aa11`, PR #16) e a documentação de 02/12/2026 (`f75fdfb`, PR #15) já estão publicadas.
 

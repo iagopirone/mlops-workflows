@@ -85,11 +85,11 @@ A classificação depende **do que a asserção verifica**, não do uso de `tmp_
 - os testes de limitação em `tests/unit/pipeline/test_step_execute.py`: usam componentes de teste;
 - `test_yolo_detector`: a `InferenceSession` é substituída.
 
-**Exceção:** `report/test_execution_report_reference.py` é de integração pelo critério, mas depende das fixtures de `tests/unit/artifacts/report/conftest.py` (cerca de 170 linhas, usadas por outras suítes do relatório). Movê-lo exige duplicar ou realocar essas fixtures, o que muda o escopo de outras suítes. **Fica onde está até decisão do usuário.**
+**Relatório (decisão do usuário, 04/12/2026):** `report/test_execution_report_reference.py` também vai para integração. O compartilhamento de fixtures não determina a classificação. O `tests/unit/artifacts/report/conftest.py` foi para `tests/conftest.py`, o menor escopo comum entre unidade e integração, sem duplicação.
 
 **Observação fora do escopo do R1:** `tests/unit/scripts/test_okf_lint.py::test_real_docs_bundle_is_valid` lê o bundle real de `docs/`; é integração pelo critério, mas pertence à ferramenta de documentação.
 
-Os ajudantes locais (`_reference`, `_saved`, `make_class_count`, a fixture `detections`) são duplicados nos arquivos novos quando necessário, sem criar módulos compartilhados.
+Fixtures compartilhadas entre unidade e integração vão para o menor escopo comum, sem duplicação: a fixture `detections` também foi para `tests/conftest.py`. Os ajudantes `_saved` e `make_class_count` foram junto com os únicos testes que os usam. Só o `_reference(path)`, uma função de duas linhas e não uma fixture, ficou duplicado nos dois `test_detection_content.py`. A execução está na [suíte de testes](../references/test-suite.md#resultados-verificados-em-04122026-reclassificação-r1).
 
 ## 6. Redundâncias registradas (sem remoção, decisão 5)
 
@@ -108,7 +108,7 @@ Os ajudantes locais (`_reference`, `_saved`, `make_class_count`, a fixture `dete
 
 - `docs/visao-arquitetura` → PR #15 (base `rc`).
 - `feature/workflow-runner` → PR #16 (base `docs/visao-arquitetura`).
-- `test/integracao-workflow`, a partir de `e17aa11` → PR futuro com base `feature/workflow-runner`. Dois commits: (1) testes novos e documentação; (2) reclassificação R1.
+- `test/integracao-workflow`, a partir de `e17aa11` → PR futuro com base `feature/workflow-runner`. Dois commits: (1) testes novos e documentação (`cd7ef1e`); (2) reclassificação R1 (aguardando revisão).
 
 ## 9. Verificação prevista
 
