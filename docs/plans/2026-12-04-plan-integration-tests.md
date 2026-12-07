@@ -110,6 +110,8 @@ Fixtures compartilhadas entre unidade e integração vão para o menor escopo co
 - `feature/workflow-runner` → PR #16 (base `docs/visao-arquitetura`).
 - `test/integracao-workflow`, a partir de `e17aa11` → PR futuro com base `feature/workflow-runner`. Dois commits: (1) testes novos e documentação (`cd7ef1e`); (2) reclassificação R1 (aguardando revisão).
 
+**Atualização de 07/12/2026:** o commit (2) foi feito (`fedec66`), e a branch tem upstream em `origin` (conferido com `git log` e `git branch -vv`).
+
 ## 9. Verificação prevista
 
 ```bash

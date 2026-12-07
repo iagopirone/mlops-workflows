@@ -17,7 +17,7 @@ sources:
   title: Código, testes e execuções locais
 ---
 
-# Handoff — última atualização: 04/12/2026
+# Handoff — última atualização: 07/12/2026
 
 > Leia este arquivo primeiro. Depois: [status](references/status.md), [log](log.md), as [invariantes](references/invariants.md) e a página técnica da tarefa em curso (índice em [index](index.md)). Regras da documentação: `docs/CLAUDE.md` e [diretrizes OKF](references/okf-guidelines.md). **Modo de trabalho: planejar → executar → validar → documentar, com aprovação do usuário antes de executar.** **O código é a fonte de verdade**; se divergir deste texto, confie no código e corrija este arquivo.
 
@@ -55,9 +55,13 @@ Workflow modular de inferência de ML em Python, com componentes intercambiávei
   - o `StepSelector`, o `InvalidExecutionStateError` e o `ComponentExecutor` foram **removidos** (o [ADR 013](adr/013-step-selection.md) foi substituído).
   - Veja [WorkflowRunner e execução das etapas](references/workflow-runner.md).
 
-## 3. Estado do Git (04/12/2026)
+## 3. Estado do Git (07/12/2026)
 
-- **Branch atual: `test/integracao-workflow`**, criada a partir de `feature/workflow-runner` (`e17aa11`), sem upstream. Tem o commit `cd7ef1e`, com os testes de integração do fluxo pelo runner, o marcador `real_model` e a documentação ([plano](plans/2026-12-04-plan-integration-tests.md)). A reclassificação R1 está **sem commit**: testes movidos de `tests/unit/artifacts/` para `tests/integration/artifacts/` e o `tests/conftest.py` novo. Nenhum código de produção foi alterado.
+- **Branch atual: `test/integracao-workflow`**, criada a partir de `feature/workflow-runner` (`e17aa11`), com upstream `origin/test/integracao-workflow` (conferido com `git branch -vv` em 07/12/2026). Commits:
+  - `cd7ef1e`: testes de integração do fluxo pelo runner, o marcador `real_model` e a documentação ([plano](plans/2026-12-04-plan-integration-tests.md));
+  - `fedec66`: reclassificação R1 (testes movidos de `tests/unit/artifacts/` para `tests/integration/artifacts/` e o `tests/conftest.py` novo);
+  - dois commits de 07/12/2026: as instruções de verificação para ambientes com sandbox (`CLAUDE.md`, `docs/CLAUDE.md`) e esta correção da documentação. Não foram enviados ao `origin`.
+- Nenhum código de produção foi alterado nesta branch. Se já existe um PR da branch, não foi conferido: o sandbox não tem rede.
 - **PRs empilhados abertos:**
   - **#15:** `docs/visao-arquitetura` (`f75fdfb`, documentação de 02/12/2026) → `rc`;
   - **#16:** `feature/workflow-runner` (`e17aa11`, migração do ADR 016, VISRES-309 e VISRES-307) → `docs/visao-arquitetura`;
@@ -137,7 +141,7 @@ Estado anterior (19/11/2026):
 - **Pydantic nos componentes (proposta, depende de aprovação):** os componentes ainda conferem tipos com `isinstance`/`TypeError`.
 - **VISRES-308: versionada em 01/12/2026** na `feature/selecao-etapas`, em PR empilhado sobre o #12, aguardando revisão. O status no Jira não foi alterado.
 - **VISRES-309 e VISRES-307 (04/12/2026):** implementadas pelo ADR 016, commit `e17aa11`, PR #16 aberto; comentário com o link do PR nas duas tarefas. O status no Jira não foi alterado.
-- **Testes de integração (04/12/2026):** T1–T12 aprovados e commitados em `cd7ef1e`. A reclassificação R1, com o critério do [plano](plans/2026-12-04-plan-integration-tests.md#4-critério-de-classificação-r1) e incluindo o relatório (aprovado pelo usuário), está feita e verificada, **aguardando a revisão antes do segundo commit**. O R2 não foi aprovado.
+- **Testes de integração (04/12/2026):** T1–T12 aprovados e commitados em `cd7ef1e`. A reclassificação R1, com o critério do [plano](plans/2026-12-04-plan-integration-tests.md#4-critério-de-classificação-r1) e incluindo o relatório (aprovado pelo usuário), está feita, verificada e commitada em `fedec66`. O R2 não foi aprovado.
 - **Próximas tarefas do Jira sugeridas:** 303 (`Event`), 306 (`PipelineRepository`), 304 (`Step`: falta decidir quem guarda as saídas de cada execução) e 310 (`PipelineSelector`). A 307 e a 309 foram cobertas pelo ADR 016.
 - **Aguardando o usuário:**
   1. Aprovar o resultado da reorganização.
@@ -154,6 +158,8 @@ Estado anterior (19/11/2026):
   - separar a pesquisa do MIRAGE e a revisão do parser em relatórios (opcional, ver [plano da reorganização](plans/2026-11-18-plan-docs-restructure.md)).
 
 ## 6. Última tarefa executada
+
+07/12/2026: **auditoria das instruções dos agentes.** O `CLAUDE.md` (seção "Verificação") e o `docs/CLAUDE.md` (seção "Validação") passaram a mandar usar os comandos equivalentes do `CLAUDE.local.md` quando o ambiente os definir, com a mesma cobertura, inclusive o Ruff de `experiments/` (que passou: 31 arquivos). Esta página, o [status](references/status.md), a [suíte de testes](references/test-suite.md) e o [plano](plans/2026-12-04-plan-integration-tests.md) deixaram de dizer que o R1 está sem commit. Veja o [log](log.md#2026-12-07).
 
 04/12/2026: **reclassificação R1.** Foram movidos 30 casos de `tests/unit/artifacts/` para `tests/integration/artifacts/`, com o corpo idêntico (conferido pela árvore sintática) e o total inalterado (450). As fixtures do relatório e a `detections` foram para `tests/conftest.py`, sem `autouse`. Suíte: 448 passed + 2 skipped; 450 passed com o YOLO real; experimentos: 332 + 1 skipped; ruff, okf_lint e `git diff --check` OK. **Sem commit; aguardando a revisão do usuário.** Detalhes na [suíte de testes](references/test-suite.md#resultados-verificados-em-04122026-reclassificação-r1).
 
@@ -277,7 +283,9 @@ Veja o [log](log.md) para o histórico completo.
 
 ## 9. Próxima ação concreta
 
-**Agora (04/12/2026):** o usuário revisa a reclassificação R1, que está **sem commit** na `test/integracao-workflow`. Os testes T1–T12 já estão no commit `cd7ef1e`. Depois, só com autorização:
+**Agora (07/12/2026):** só com autorização, enviar ao `origin` os dois commits de 07/12/2026 e conferir se existe o PR da `test/integracao-workflow` (base `feature/workflow-runner`, PR #16); se não existir, abri-lo. O R2 continua sem aprovação e, se for retomado, começa por um plano. Os PRs #15 e #16 aguardam revisão.
+
+**Situação anterior (04/12/2026):** o usuário revisa a reclassificação R1, que está **sem commit** na `test/integracao-workflow`. Os testes T1–T12 já estão no commit `cd7ef1e`. Depois, só com autorização:
 1. commit 2: a reclassificação R1 e a documentação dela;
 2. push e PR empilhado sobre a `feature/workflow-runner` (PR #16).
 

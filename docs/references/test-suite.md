@@ -38,7 +38,7 @@ sources:
 
 ## Resultados verificados em 04/12/2026 (reclassificação R1)
 
-Branch `test/integracao-workflow`, depois do commit `cd7ef1e`; **sem commit**. Critério na seção [Organização](#organização) e no [plano](../plans/2026-12-04-plan-integration-tests.md#4-critério-de-classificação-r1). Nenhum teste foi removido, nenhuma asserção mudou e o total continua 450.
+Branch `test/integracao-workflow`, depois do commit `cd7ef1e`; versionada no commit `fedec66` (conferido com `git log` em 07/12/2026). Critério na seção [Organização](#organização) e no [plano](../plans/2026-12-04-plan-integration-tests.md#4-critério-de-classificação-r1). Nenhum teste foi removido, nenhuma asserção mudou e o total continua 450.
 
 **Movidos para `tests/integration/artifacts/` (30 casos coletados, em 7 arquivos):**
 
@@ -79,7 +79,7 @@ Branch `test/integracao-workflow`, depois do commit `cd7ef1e`; **sem commit**. C
 
 ## Resultados verificados em 04/12/2026 (testes de integração do fluxo pelo runner)
 
-Branch `test/integracao-workflow` (a partir de `e17aa11`), sem commit. [Plano aprovado](../plans/2026-12-04-plan-integration-tests.md). Comandos com `UV_NO_CACHE=1` (sandbox). Nenhum código de produção foi alterado.
+Branch `test/integracao-workflow` (a partir de `e17aa11`), versionada no commit `cd7ef1e`. [Plano aprovado](../plans/2026-12-04-plan-integration-tests.md). Comandos com `UV_NO_CACHE=1` (sandbox). Nenhum código de produção foi alterado.
 
 | Execução | Resultado |
 |---|---|

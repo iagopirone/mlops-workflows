@@ -4,6 +4,12 @@ Entradas da mais recente para a mais antiga. Datas absolutas. Formato e regras e
 
 ## 2026-12-07
 
+**Correção do estado do R1 na documentação** (pedido do usuário; commit próprio)
+
+- O `handoff.md`, o [status](references/status.md) e a [suíte de testes](references/test-suite.md) diziam que a reclassificação R1 estava sem commit. O `git log` mostra o commit `fedec66`, e `git branch -vv` mostra a branch com upstream em `origin`. Os documentos vivos foram corrigidos, e o [plano](plans/2026-12-04-plan-integration-tests.md#8-estratégia-de-branches) ganhou uma atualização datada.
+- O [handoff](handoff.md) foi atualizado: estado do Git, última tarefa e próxima ação (push e PR só com autorização; R2 sem aprovação).
+- **Validação:** suíte 448 passed + 2 skipped; `ruff check` e `ruff format --check` (192 arquivos), `okf_lint` e `git diff --check`: OK.
+
 **Instruções de verificação para ambientes com sandbox** (pedido do usuário depois de uma auditoria das instruções dos agentes; **sem commit**)
 
 - `CLAUDE.md` (seção "Verificação") e `docs/CLAUDE.md` (seção "Validação"): se o `CLAUDE.local.md` do ambiente definir comandos equivalentes, os agentes usam os de lá, com a mesma cobertura, inclusive o Ruff dos arquivos versionados em `experiments/`. Motivo: as formas `uv run …` e `ruff_files | xargs …` pedem autorização ou falham no sandbox, e os comandos locais não cobriam `experiments/`.
