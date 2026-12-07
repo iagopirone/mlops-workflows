@@ -94,3 +94,12 @@ Registrada junto com a VISRES-308, porque o `StepSelector` faz parte daquela tar
 - **A atualização da VISRES-308 acima perdeu o objeto:** o `StepSelector` foi removido pelo [ADR 016](016-step-execution-and-workflow-runner.md). O texto fica como registro.
 - **A mesma convenção vale para o `WorkflowRunner.run`:** `@validate_call(config=ConfigDict(strict=True))` com `InstanceOf[Pipeline]`, sem cópia. Nos erros, `pipeline` tem `loc` `(1,)`.
 - O `Step` e o `Pipeline` continuam com a configuração deste ADR; `Step.execute()` não usa validação Pydantic própria, e a conferência das saídas compara referências com o `==` do Pydantic.
+
+## Atualização de 07/12/2026 (VISRES-303: `Event`)
+
+Registrada aqui, sem ADR próprio, a pedido do usuário: é a mesma convenção aplicada a mais um modelo.
+
+- **Contexto:** o `Event` saiu de `domain.py` para `mlops_workflows/event/event.py`. Ele usava `Field(min_length=1)` nos identificadores, que aceita `"  "`, enquanto o `Pipeline` usa `Field(pattern=r"\S")`.
+- **Decisão (aprovada pelo usuário em 07/12/2026):** `pipeline_id`, `shop_id` e `sensor_id` passam a usar `Field(pattern=r"\S")`, como o item 5. Erro: `string_pattern_mismatch`. Os nomes continuam sem normalização.
+- **Aplicação do item 7 (verificada em 07/12/2026):** com `sensor_data: ArtifactReference`, um `dict` gerava um `TypeError` cru, ao tentar instanciar a classe abstrata. O campo passou a `InstanceOf[ArtifactReference]` (erro `is_instance_of`). O tipo aceito continua o mesmo, e a instância é guardada sem cópia.
+- **Sem mudança:** os quatro campos, `strict=True` e `extra="forbid"`. O `Event` não ganhou `frozen`. Veja [evento de entrada](../references/event.md).

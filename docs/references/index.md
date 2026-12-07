@@ -5,6 +5,7 @@ Documentos vivos: contratos, componentes, artefatos, estado e regras. O código 
 * [Artefato de contagem de classes](artifact-class-count.md) - ClassCount, ClassCountContent e ClassCountReference — esquema, validações de consistência e persistência em JSON da saída do ClassCountingComponent.
 * [Artefatos de detecção](artifact-detection.md) - Esquema de detecções, validação, persistência e contratos de coordenadas.
 * [Relatório de execução e drivers de ponta a ponta](artifact-execution-report.md) - ExecutionReport (artefato tipado), drivers dos pipelines YOLO e MIRAGE, conversor de anotações BCCD e reúso do avaliador para o YOLO.
+* [Evento de entrada (Event)](event.md) - Event em mlops_workflows/event/ — campos, validações Pydantic, tipos de erro, fronteira de responsabilidade e testes.
 * [Florence-2-base-ft — experimento local](florence2.md) - Execução isolada em CPU, formato das saídas, adaptador para DetectionContent, ajustes de compatibilidade e limites observados.
 * [Qwen3-VL-2B (GGUF) com llama.cpp — experimento local](qwen3vl.md) - Execução isolada em CPU com teto de memória, convenção de coordenadas 0–1000 verificada, adaptador para DetectionContent e limites observados.
 * [Artefatos de imagem](artifact-image.md) - Persistência de pixels BGR com validação e OpenCV.

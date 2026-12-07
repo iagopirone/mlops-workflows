@@ -21,7 +21,7 @@ sources:
 
 Implementado na VISRES-305 (26/11/2026). As decisões e os porquês estão no [ADR 012](../adr/012-pipeline-structure-validation.md), aceito em 26/11/2026. Versionado em 27/11/2026 no PR [#12](https://github.com/iagopirone/mlops-workflows/pull/12). Revisto em 01/12/2026 e versionado no mesmo PR: modelos Pydantic ([ADR 014](../adr/014-pydantic-pipeline-layer.md)) e **sem etapa de finalização** ([ADR 015](../adr/015-terminal-steps-without-finalization.md)).
 
-Este módulo **define e valida** a estrutura de um pipeline, e desde 04/12/2026 o `Step` também **executa** o próprio componente com `Step.execute()` ([ADR 016](../adr/016-step-execution-and-workflow-runner.md)). A ordem de execução, as falhas e a conclusão ficam no `WorkflowRunner` ([WorkflowRunner e execução das etapas](workflow-runner.md)). O `StepSelector` da VISRES-308 foi removido. `Event` e `PipelineSelector` continuam como esqueletos em `mlops_workflows/domain.py` ([ADR 001](../adr/001-workflow-architecture.md)).
+Este módulo **define e valida** a estrutura de um pipeline, e desde 04/12/2026 o `Step` também **executa** o próprio componente com `Step.execute()` ([ADR 016](../adr/016-step-execution-and-workflow-runner.md)). A ordem de execução, as falhas e a conclusão ficam no `WorkflowRunner` ([WorkflowRunner e execução das etapas](workflow-runner.md)). O `StepSelector` da VISRES-308 foi removido. O `PipelineSelector` continua como esqueleto em `mlops_workflows/domain.py` ([ADR 001](../adr/001-workflow-architecture.md)); o `Event` está em `mlops_workflows/event/` desde 07/12/2026, ainda sem uso ([evento de entrada](event.md)).
 
 ## Arquivos
 
@@ -29,7 +29,7 @@ Este módulo **define e valida** a estrutura de um pipeline, e desde 04/12/2026 
 |---|---|
 | `mlops_workflows/pipeline/step.py` | `Step`: uso de um componente no pipeline e sua execução (`execute()`) |
 | `mlops_workflows/pipeline/pipeline.py` | `Pipeline`: identificador e etapas, validados na criação |
-| `mlops_workflows/domain.py` | Esqueletos `Event`, `PipelineRepository` e `PipelineSelector`; importa `Pipeline` de `pipeline/` |
+| `mlops_workflows/domain.py` | Interface `PipelineRepository` e esqueleto `PipelineSelector`; importa `Pipeline` de `pipeline/` e `Event` de `event/` |
 
 ## `Step`
 

@@ -27,7 +27,7 @@ Duas peças executam um [pipeline](pipeline.md):
 - **`Step.execute()`** executa **uma** etapa: chama o componente e confere as saídas;
 - **`WorkflowRunner.run(pipeline)`** decide **a ordem**: seleciona as etapas prontas, executa uma por vez, para na primeira falha e confere a conclusão.
 
-Não existem mais `StepSelector`, `InvalidExecutionStateError` nem `ComponentExecutor`. O `Event` e o `PipelineSelector` continuam como esqueletos em `mlops_workflows/domain.py`, fora do runner.
+Não existem mais `StepSelector`, `InvalidExecutionStateError` nem `ComponentExecutor`. O `PipelineSelector` continua como esqueleto em `mlops_workflows/domain.py`, fora do runner; o `Event` está em `mlops_workflows/event/` desde 07/12/2026 ([evento de entrada](event.md)) e o runner não o recebe.
 
 ## Arquivos
 

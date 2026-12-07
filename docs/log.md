@@ -4,6 +4,20 @@ Entradas da mais recente para a mais antiga. Datas absolutas. Formato e regras e
 
 ## 2026-12-07
 
+**VISRES-303 — `Event` organizado e validado** (plano aprovado pelo usuário, inclusive a padronização dos identificadores; commit, push e PR autorizados pelo usuário)
+
+- **Git:** os dois commits de 07/12/2026 da `test/integracao-workflow` foram enviados ao PR #17 (já aberto, base `feature/workflow-runner`). A VISRES-303 foi para a branch nova `feature/evento-entrada`, num commit só (código, testes e documentação: os hooks do pre-commit validam o `docs/` real no working tree, então separar a documentação quebraria o teste do bundle) e PR empilhado sobre o #17. Comentário na tarefa do Jira explica por que não há testes de integração.
+
+- **Código:** o `Event` saiu de `mlops_workflows/domain.py` para `mlops_workflows/event/event.py` (com `__init__.py` vazio). O `domain.py` passa a importá-lo para a assinatura do esqueleto `PipelineSelector`. `PipelineRepository` e `PipelineSelector` não mudaram.
+- **Validação:**
+  - `pipeline_id`, `shop_id` e `sensor_id` trocaram `Field(min_length=1)` por `Field(pattern=r"\S")`, como o `Pipeline` (decisão do usuário);
+  - `sensor_data` passou a `InstanceOf[ArtifactReference]`: os testes mostraram que um `dict` gerava `TypeError` cru ao instanciar a classe abstrata, o caso do item 7 do ADR 014.
+
+  Os quatro campos e os tipos aceitos não mudaram, e o `Event` continua só modelo de dados.
+- **Testes:** `tests/unit/event/test_event.py`, com 28 casos: válido, ausentes, vazios ou só espaços, tipos errados, `sensor_data` que não é referência, campo extra.
+- **Documentação:** nova [referência do evento](references/event.md); padronização registrada como atualização do [ADR 014](adr/014-pydantic-pipeline-layer.md#atualização-de-07122026-visres-303-event), sem ADR novo, a pedido do usuário. Também atualizados: [status](references/status.md), [suíte de testes](references/test-suite.md), [estrutura](references/repository-structure.md), [pipeline](references/pipeline.md), [WorkflowRunner](references/workflow-runner.md), diagramas [da arquitetura atual](diagrams/pipeline-architecture.md) e [visão geral](diagrams/architecture-overview.md). A visão geral atribuía à VISRES-303 a ligação do `sensor_data` à primeira etapa; isso não está na tarefa do Jira e continua em aberto.
+- **Validação:** suíte 476 passed + 2 skipped (antes 448 + 2); experimentos 332 + 1 skipped; `ruff check` (OK), `ruff format --check` (196 arquivos já formatados) e `okf_lint` (OK). O YOLO real não foi executado (nenhum componente ou modelo mudou).
+
 **Correção do estado do R1 na documentação** (pedido do usuário; commit próprio)
 
 - O `handoff.md`, o [status](references/status.md) e a [suíte de testes](references/test-suite.md) diziam que a reclassificação R1 estava sem commit. O `git log` mostra o commit `fedec66`, e `git branch -vv` mostra a branch com upstream em `origin`. Os documentos vivos foram corrigidos, e o [plano](plans/2026-12-04-plan-integration-tests.md#8-estratégia-de-branches) ganhou uma atualização datada.

@@ -36,6 +36,17 @@ sources:
 - **`tests/unit/scripts/`** (18/11/2026): testes do validador `scripts/okf_lint.py`. Um deles (`test_real_docs_bundle_is_valid`) valida o `docs/` real, então **uma documentação quebrada (link, índice ou frontmatter) faz a suíte falhar**.
 - **Regra:** nunca carregar o MIRAGE em testes automatizados. Um teste real futuro deverá ser pulado quando não estiver configurado, como o do ONNX.
 
+## Resultados verificados em 07/12/2026 (VISRES-303: `Event`)
+
+Executado na `test/integracao-workflow` (a partir de `a1571fd`, antes do commit) e versionado na `feature/evento-entrada`. Comandos canônicos do ambiente local (`UV_NO_CACHE=1 uv run --offline --no-sync …`).
+
+| Comando | Resultado |
+|---|---|
+| `python -m pytest -q -rs -p no:cacheprovider` | **476 passed, 2 skipped** (os dois testes `real_model`); antes, 448 + 2 |
+| `python -m pytest … experiments/{mirage,e2e,florence2,qwen3vl}/tests` | 332 passed, 1 skipped (inalterado) |
+
+`tests/unit/event/test_event.py` tem 28 casos coletados ([evento de entrada](event.md#testes)). Na primeira execução, o caso do `dict` em `sensor_data` falhou com `TypeError` cru; a correção (`InstanceOf`) está no [ADR 014](../adr/014-pydantic-pipeline-layer.md#atualização-de-07122026-visres-303-event). O YOLO real não foi executado: a mudança não toca componentes nem modelos.
+
 ## Resultados verificados em 04/12/2026 (reclassificação R1)
 
 Branch `test/integracao-workflow`, depois do commit `cd7ef1e`; versionada no commit `fedec66` (conferido com `git log` em 07/12/2026). Critério na seção [Organização](#organização) e no [plano](../plans/2026-12-04-plan-integration-tests.md#4-critério-de-classificação-r1). Nenhum teste foi removido, nenhuma asserção mudou e o total continua 450.
@@ -230,6 +241,7 @@ A contagem por arquivo está em [status](status.md#resultados-de-testes-por-arqu
 | 18/11/2026 (noite, Qwen3-VL) | 287 | Suíte principal inalterada. Fora da suíte: +26 de `experiments/qwen3vl` |
 | 18/11/2026 (Fase 1 BCCD) | 292 | +5 do relatório (Qwen, avaliação). Fora da suíte: `experiments/mirage` 168 (+84, pareamento ótimo), `experiments/e2e` 105 (+19), `experiments/qwen3vl` 39 |
 | 23/11/2026 | 357 | +48 da contagem de classes: 24 do artefato `class_count`, 22 do `ClassCountingComponent`, 2 de integração. Fora da suíte: 332 (inalterado) |
+| 07/12/2026 (VISRES-303) | 478 | +28 do `Event` (`tests/unit/event/`); 476 passed + 2 skipped sem ONNX |
 | 04/12/2026 (reclassificação R1) | 450 | 30 casos movidos de `tests/unit/artifacts/` para `tests/integration/artifacts/`, sem mudar o corpo (conferido pela árvore sintática); total inalterado |
 | 04/12/2026 (manhã) | 450 | +14 de integração (T1–T12): 13 determinísticos e 1 com o YOLO real (`real_model`); 448 passed + 2 skipped sem ONNX. Fora da suíte: 332 + 1 skipped (inalterado) |
 | 04/12/2026 | 436 | ADR 016: −32 do `StepSelector`, +13 de `Step.execute()`, +18 do `WorkflowRunner`, +4 de integração do runner (435 passed + 1 skipped sem ONNX). Fora da suíte: 332 + 1 skipped (inalterado) |
