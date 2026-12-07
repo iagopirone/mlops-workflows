@@ -87,7 +87,7 @@ classDiagram
 | `WorkflowRunner` | Seleciona as etapas não iniciadas com dependências concluídas, na ordem de declaração; executa uma por vez; para na primeira falha; confere que **todas** as etapas concluíram | Verificado |
 | `StepExecutionError` | Nomeia a etapa que falhou; a exceção original fica em `__cause__` | Verificado |
 
-Não existem mais `StepSelector`, `InvalidExecutionStateError` nem `ComponentExecutor`. `Event` e `PipelineSelector` continuam esqueletos em `domain.py`, fora do runner.
+Não existem mais `StepSelector`, `InvalidExecutionStateError` nem `ComponentExecutor`. O `PipelineSelector` continua esqueleto em `domain.py`, fora do runner; o `Event` está em `mlops_workflows/event/` desde 07/12/2026, validado e sem uso ([evento de entrada](../references/event.md)).
 
 ## Execução do exemplo
 

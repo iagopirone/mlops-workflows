@@ -2,21 +2,8 @@
 
 from abc import ABC, abstractmethod
 
-from pydantic import BaseModel, ConfigDict, Field
-
-from mlops_workflows.artifacts.interface import ArtifactReference
+from mlops_workflows.event.event import Event
 from mlops_workflows.pipeline.pipeline import Pipeline
-
-
-class Event(BaseModel):
-    """Represent a request that starts processing."""
-
-    model_config = ConfigDict(strict=True, extra="forbid")
-
-    pipeline_id: str = Field(min_length=1)
-    sensor_data: ArtifactReference
-    shop_id: str = Field(min_length=1)
-    sensor_id: str = Field(min_length=1)
 
 
 class PipelineRepository(ABC):

@@ -61,11 +61,13 @@ Workflow modular de inferência de ML em Python, com componentes intercambiávei
   - `cd7ef1e`: testes de integração do fluxo pelo runner, o marcador `real_model` e a documentação ([plano](plans/2026-12-04-plan-integration-tests.md));
   - `fedec66`: reclassificação R1 (testes movidos de `tests/unit/artifacts/` para `tests/integration/artifacts/` e o `tests/conftest.py` novo);
   - dois commits de 07/12/2026: as instruções de verificação para ambientes com sandbox (`CLAUDE.md`, `docs/CLAUDE.md`) e esta correção da documentação. Não foram enviados ao `origin`.
-- Nenhum código de produção foi alterado nesta branch. Se já existe um PR da branch, não foi conferido: o sandbox não tem rede.
+- **Branch atual: `feature/evento-entrada` (VISRES-303)**, criada em 07/12/2026 a partir da `test/integracao-workflow` (`a1571fd`), com um commit (código, testes e documentação juntos, por causa do hook que valida o `docs/` real) e PR empilhado sobre o **#17**. Commit, push e PR autorizados pelo usuário.
+- A `test/integracao-workflow` tem o **PR #17** (base `feature/workflow-runner`), que recebeu os dois commits de 07/12/2026 no push desse dia. Nessa branch, nenhum código de produção foi alterado.
 - **PRs empilhados abertos:**
   - **#15:** `docs/visao-arquitetura` (`f75fdfb`, documentação de 02/12/2026) → `rc`;
   - **#16:** `feature/workflow-runner` (`e17aa11`, migração do ADR 016, VISRES-309 e VISRES-307) → `docs/visao-arquitetura`;
-  - o próximo PR, da `test/integracao-workflow`, terá base `feature/workflow-runner`.
+  - **#17:** `test/integracao-workflow` (testes de integração, R1 e documentação de 07/12/2026) → `feature/workflow-runner`;
+  - PR da `feature/evento-entrada` (VISRES-303) → `test/integracao-workflow`.
 - **A `rc` já tem os PRs #12 e #13 mesclados** (`origin/rc` em `fe32101`, conferido com `git fetch` em 04/12/2026).
 - **Push:** use `git push -u origin <branch>`. O `git switch -c` pode criar um upstream errado (aconteceu com a `docs/visao-arquitetura`, que apontava para `origin/rc` e foi corrigida no push).
 - **Backup antes da migração**, fora do Git: `outputs/backups/2026-12-04-pre-migracao/`, com `SHA256SUMS`. Ele inclui o subpacote experimental apagado na migração.
@@ -132,6 +134,7 @@ Estado anterior (19/11/2026):
 | `StepSelector` (VISRES-308, 30/11/2026; versionado em 01/12/2026 na `feature/selecao-etapas`) | 30 testes novos; suíte 424 passed + 1 skipped, sem modelos reais; ruff (arquivos versionados e novos) e okf_lint OK ([seleção de etapas](references/step-selector.md)) |
 | `Step.execute()` + `WorkflowRunner` (ADR 016, 04/12/2026; commit `e17aa11`, PR #16) | 35 testes (13 + 18 + 4 de integração com componentes reais e `FakeDetector`); suíte 435 passed + 1 skipped; com o YOLO ONNX real em CPU, 436 passed; experimentos 332 + 1 skipped; ruff e okf_lint OK ([WorkflowRunner](references/workflow-runner.md)) |
 | Testes de integração do fluxo pelo runner (T1–T12, 04/12/2026; commit `cd7ef1e`) | 14 testes novos, de 436 para 450 (13 determinísticos e 1 `real_model`); suíte 448 passed + 2 skipped; com o YOLO real, 450 passed; experimentos 332 + 1 skipped; ruff e okf_lint OK ([suíte de testes](references/test-suite.md)) |
+| `Event` organizado e validado (VISRES-303, 07/12/2026; `feature/evento-entrada`, PR empilhado sobre o #17) | 28 testes novos; suíte 476 passed + 2 skipped; experimentos 332 + 1 skipped; ruff e okf_lint OK ([evento de entrada](references/event.md)) |
 | Validador `scripts/okf_lint.py` | 35 testes em `tests/unit/scripts/`, incluindo um que valida o `docs/` real; exige links relativos (ADR 008) |
 
 ## 5. Em andamento e pendente
@@ -142,7 +145,8 @@ Estado anterior (19/11/2026):
 - **VISRES-308: versionada em 01/12/2026** na `feature/selecao-etapas`, em PR empilhado sobre o #12, aguardando revisão. O status no Jira não foi alterado.
 - **VISRES-309 e VISRES-307 (04/12/2026):** implementadas pelo ADR 016, commit `e17aa11`, PR #16 aberto; comentário com o link do PR nas duas tarefas. O status no Jira não foi alterado.
 - **Testes de integração (04/12/2026):** T1–T12 aprovados e commitados em `cd7ef1e`. A reclassificação R1, com o critério do [plano](plans/2026-12-04-plan-integration-tests.md#4-critério-de-classificação-r1) e incluindo o relatório (aprovado pelo usuário), está feita, verificada e commitada em `fedec66`. O R2 não foi aprovado.
-- **Próximas tarefas do Jira sugeridas:** 303 (`Event`), 306 (`PipelineRepository`), 304 (`Step`: falta decidir quem guarda as saídas de cada execução) e 310 (`PipelineSelector`). A 307 e a 309 foram cobertas pelo ADR 016.
+- **VISRES-303 (07/12/2026):** implementada, validada e versionada na `feature/evento-entrada`, em PR empilhado sobre o #17, aguardando revisão. Na tarefa do Jira, um comentário explica por que não há testes de integração (o `Event` ainda não colabora com nenhuma camada). O status no Jira não foi alterado. A ligação do `Event.sensor_data` à primeira etapa não fazia parte da tarefa e continua sem dono.
+- **Próximas tarefas do Jira sugeridas:** 306 (`PipelineRepository`), 304 (`Step`: falta decidir quem guarda as saídas de cada execução) e 310 (`PipelineSelector`). A 307 e a 309 foram cobertas pelo ADR 016.
 - **Aguardando o usuário:**
   1. Aprovar o resultado da reorganização.
   2. **Próxima prioridade indicada pelo usuário (não iniciada):** testes de ponta a ponta dos dois pipelines, com um relatório de execução persistido como artefato, contendo os resultados e as evidências de cada pipeline. Começa por um **plano** para aprovação.
@@ -158,6 +162,8 @@ Estado anterior (19/11/2026):
   - separar a pesquisa do MIRAGE e a revisão do parser em relatórios (opcional, ver [plano da reorganização](plans/2026-11-18-plan-docs-restructure.md)).
 
 ## 6. Última tarefa executada
+
+07/12/2026 (tarde): **VISRES-303 — `Event`.** O modelo saiu de `domain.py` para `mlops_workflows/event/event.py`, só como modelo de dados. Os identificadores passaram a `Field(pattern=r"\S")` (decisão do usuário), e `sensor_data` passou a `InstanceOf[ArtifactReference]`, porque um `dict` gerava `TypeError` cru (bug encontrado pelos testes novos). Os quatro campos e os tipos aceitos não mudaram. A padronização foi registrada como atualização do [ADR 014](adr/014-pydantic-pipeline-layer.md#atualização-de-07122026-visres-303-event), sem ADR novo. Foram 28 testes; suíte 476 passed + 2 skipped. Versionada na `feature/evento-entrada`, em PR empilhado sobre o #17. Não há testes de integração, porque o `Event` ainda não colabora com nada; eles entram com a VISRES-306/310. Veja o [log](log.md#2026-12-07) e o [evento de entrada](references/event.md).
 
 07/12/2026: **auditoria das instruções dos agentes.** O `CLAUDE.md` (seção "Verificação") e o `docs/CLAUDE.md` (seção "Validação") passaram a mandar usar os comandos equivalentes do `CLAUDE.local.md` quando o ambiente os definir, com a mesma cobertura, inclusive o Ruff de `experiments/` (que passou: 31 arquivos). Esta página, o [status](references/status.md), a [suíte de testes](references/test-suite.md) e o [plano](plans/2026-12-04-plan-integration-tests.md) deixaram de dizer que o R1 está sem commit. Veja o [log](log.md#2026-12-07).
 
@@ -283,7 +289,9 @@ Veja o [log](log.md) para o histórico completo.
 
 ## 9. Próxima ação concreta
 
-**Agora (07/12/2026):** só com autorização, enviar ao `origin` os dois commits de 07/12/2026 e conferir se existe o PR da `test/integracao-workflow` (base `feature/workflow-runner`, PR #16); se não existir, abri-lo. O R2 continua sem aprovação e, se for retomado, começa por um plano. Os PRs #15 e #16 aguardam revisão.
+**Agora (07/12/2026, tarde):** os PRs #15, #16, #17 e o da VISRES-303 aguardam revisão, nessa ordem de empilhamento. Nenhum merge sem autorização. Próximas tarefas sugeridas: 306 (`PipelineRepository`), 304 e 310 (`PipelineSelector`), cada uma começando por um plano.
+
+**Antes (07/12/2026):** enviar ao `origin` os dois commits de 07/12/2026 e conferir o PR da `test/integracao-workflow` (feito: PR #17). O R2 continua sem aprovação e, se for retomado, começa por um plano. Os PRs #15 e #16 aguardam revisão.
 
 **Situação anterior (04/12/2026):** o usuário revisa a reclassificação R1, que está **sem commit** na `test/integracao-workflow`. Os testes T1–T12 já estão no commit `cd7ef1e`. Depois, só com autorização:
 1. commit 2: a reclassificação R1 e a documentação dela;
@@ -357,6 +365,7 @@ Histórico da frente anterior:
 
 ## 10. Arquivos para retomar
 
+- Evento (VISRES-303, 07/12/2026): `mlops_workflows/event/event.py`, `mlops_workflows/domain.py`, `tests/unit/event/test_event.py`, [evento de entrada](references/event.md).
 - Visão geral para o time (02/12/2026): `docs/diagrams/architecture-overview.md`.
 - Execução e coordenação (ADR 016, 04/12/2026): `mlops_workflows/pipeline/step.py` (`execute`), `mlops_workflows/workflow_runner/{workflow_runner,step_execution_error}.py`, `tests/unit/pipeline/test_step_execute.py`, `tests/unit/workflow_runner/` (`conftest.py`, `test_workflow_runner.py`), `tests/integration/workflow_runner/test_detection_flow.py`. O `StepSelector` (VISRES-308) foi removido; o código antigo está no Git (`fe32101`).
 - Testes de integração do fluxo pelo runner (04/12/2026): [plano](plans/2026-12-04-plan-integration-tests.md), `tests/integration/workflow_runner/` (`conftest.py`, `test_detection_flow.py`, `test_text_flow.py`, `test_artifact_passing.py`, `test_failures_and_reruns.py`, `test_real_detection_flow.py`), `tests/integration/examples/test_demo_class_counting.py`, marcador `real_model` em `pyproject.toml`.

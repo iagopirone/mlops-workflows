@@ -52,7 +52,7 @@ Setas **contínuas** existem no código. Setas **tracejadas** são planejadas ([
 
 ```mermaid
 flowchart TB
-    EV["Event · pedido de processamento<br/>rc · ainda sem uso"]
+    EV["Event · pedido de processamento<br/>event/ · validado, ainda sem uso"]
 
     subgraph ORQ["④ Orquestração — quem executa"]
         direction LR
@@ -286,9 +286,9 @@ classDiagram
     }
 
     class Event {
-        <<BaseModel · rc · sem uso>>
+        <<BaseModel · event/ · VISRES-303 · sem uso>>
         pipeline_id: str
-        sensor_data: ArtifactReference
+        sensor_data: InstanceOf[ArtifactReference]
         shop_id: str
         sensor_id: str
     }
@@ -406,7 +406,7 @@ Tudo abaixo é **proposta**; nada foi implementado. As tarefas do Jira são as s
 | Falta | Papel | Tarefa |
 |---|---|---|
 | Revisar e mesclar a pilha de PRs | Levar à `rc` os componentes que faltam e a `feature/workflow-runner` | PRs #6–#8; PR da `feature/workflow-runner` |
-| Uso do `Event` | Ligar o pedido (`sensor_data`) às entradas da primeira etapa | VISRES-303 |
+| Uso do `Event` | Ligar o pedido (`sensor_data`) às entradas da primeira etapa. Atualização de 07/12/2026: a VISRES-303 só organizou e validou o `Event` ([evento de entrada](../references/event.md)); esta ligação continua sem tarefa | — |
 | Implementação de `PipelineRepository` | Fornecer o `Pipeline` pelo `pipeline_id` | VISRES-306 |
 | Dono das saídas de cada execução | Decidir quem guarda as saídas por execução: componente, `Step` ou runner | VISRES-304 |
 | `PipelineSelector` | Receber o `Event`, buscar o pipeline e iniciar o runner | VISRES-310 |
