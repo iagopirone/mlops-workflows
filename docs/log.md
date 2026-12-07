@@ -2,6 +2,13 @@
 
 Entradas da mais recente para a mais antiga. Datas absolutas. Formato e regras em [diretrizes OKF](references/okf-guidelines.md#log).
 
+## 2026-12-07
+
+**Instruções de verificação para ambientes com sandbox** (pedido do usuário depois de uma auditoria das instruções dos agentes; **sem commit**)
+
+- `CLAUDE.md` (seção "Verificação") e `docs/CLAUDE.md` (seção "Validação"): se o `CLAUDE.local.md` do ambiente definir comandos equivalentes, os agentes usam os de lá, com a mesma cobertura, inclusive o Ruff dos arquivos versionados em `experiments/`. Motivo: as formas `uv run …` e `ruff_files | xargs …` pedem autorização ou falham no sandbox, e os comandos locais não cobriam `experiments/`.
+- **Validação:** `ruff check --no-fix experiments` (todos os arquivos passaram) e `ruff format --check experiments` (31 arquivos já formatados).
+
 ## 2026-12-04
 
 **Reclassificação R1 dos testes de artefatos** ([plano](plans/2026-12-04-plan-integration-tests.md#5-análise-individual-do-r1), aprovada pelo usuário, incluindo o relatório; **sem commit**, aguardando revisão)

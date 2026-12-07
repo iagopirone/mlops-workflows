@@ -50,6 +50,8 @@ DETECTION_MODEL_PATH=/caminho/best.onnx DETECTION_IMAGE_PATH=/caminho/imagem.jpg
   uv run python -m pytest -q -rs
 ```
 
+Se o seu ambiente (sandbox, regras de permissão) definir no `CLAUDE.local.md` comandos equivalentes a estes, use os de lá, com a mesma cobertura, inclusive o Ruff dos arquivos versionados em `experiments/`.
+
 Relate os resultados reais. Nunca declare testes como aprovados sem tê-los executado.
 
 Antes de entregar, confira também o estado do Git, o staging, o diff e os arquivos novos não versionados (que o diff não alcança), e separe os problemas preexistentes dos introduzidos pela tarefa. Os comandos estão em `docs/playbooks/test-locally.md` ("Conferir o Git antes da entrega").
