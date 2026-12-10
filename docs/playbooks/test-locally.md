@@ -102,6 +102,16 @@ DETECTION_IMAGE_PATH="/caminho/para/imagem.jpg" \
 uv run python -m pytest -q -rs
 ```
 
+Desde 04/12/2026, os testes que usam um modelo real têm o marcador `real_model` (registrado em `pyproject.toml`). Para rodar só esses, sem baixar nem sincronizar dependências:
+
+```bash
+DETECTION_MODEL_PATH="/caminho/para/best.onnx" \
+DETECTION_IMAGE_PATH="/caminho/para/imagem.jpg" \
+uv run --offline --no-sync python -m pytest -q -rs -m real_model
+```
+
+Para excluí-los explicitamente, use `-m "not real_model"`. Sem as variáveis, eles são pulados. Execução de 04/12/2026: `2 passed, 448 deselected` só com o marcador, e `450 passed` na suíte inteira; veja [suíte de testes](../references/test-suite.md).
+
 Os caminhos são **exemplos**: adaptação à máquina é obrigatória. Última execução verificada (18/11/2026): `277 passed, 1 skipped` sem os caminhos (com o artefato de relatório). Com os caminhos, a última execução foi `253 passed`, antes do artefato. Em 17/11/2026 eram 218 e 217 + 1 skipped; os +35 são os testes do validador. Os testes de `experiments/mirage/tests` rodam à parte: ~~22 passed~~ ~~69 passed~~ **81 passed** desde a validação do nome do checkpoint (18/11/2026); veja [suíte de testes](../references/test-suite.md).
 
 ### Conferir o Git antes da entrega
