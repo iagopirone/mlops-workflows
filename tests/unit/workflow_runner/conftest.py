@@ -23,6 +23,14 @@ class RecordingComponent(Component):
         self.calls = calls
         self.fail_on = fail_on
 
+    @property
+    def input_types(self) -> tuple[type[ArtifactReference], ...]:
+        return ()
+
+    @property
+    def output_artifacts(self) -> tuple[ArtifactReference, ...]:
+        return ()
+
     def prepare(self, input_artifacts: list[ArtifactReference]) -> object:
         self.calls.append(f"{self.name}.prepare")
         if self.fail_on == "prepare":

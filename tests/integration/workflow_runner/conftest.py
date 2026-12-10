@@ -79,6 +79,7 @@ def _build_pipeline(
 
     return Pipeline(
         pipeline_id="blood-cells",
+        inputs=(image,),
         steps=(
             Step(
                 step_name="detect",
@@ -86,14 +87,12 @@ def _build_pipeline(
                     detector or FakeDetector(), detections
                 ),
                 input_artifacts=(image,),
-                output_artifacts=(detections,),
             ),
             Step(
                 step_name="visualize",
                 component=DetectionVisualizationComponent(annotated),
                 depends_on=("detect",),
                 input_artifacts=(image, detections),
-                output_artifacts=(annotated,),
             ),
             Step(
                 step_name="count",
@@ -102,7 +101,6 @@ def _build_pipeline(
                 ),
                 depends_on=("detect",),
                 input_artifacts=(detections,),
-                output_artifacts=(counts,),
             ),
         ),
     )

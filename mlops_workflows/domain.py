@@ -3,15 +3,21 @@
 from abc import ABC, abstractmethod
 
 from mlops_workflows.event.event import Event
+from mlops_workflows.execution.pipeline_builder import PipelineBuilder
 from mlops_workflows.pipeline.pipeline import Pipeline
 
 
 class PipelineRepository(ABC):
-    """Define how pipelines are retrieved."""
+    """Define how pipeline definitions are retrieved.
+
+    The repository returns the reusable definition (a ``PipelineBuilder``),
+    not a ``Pipeline``: a pipeline holds the components and output paths of
+    one execution, built from the definition for each event.
+    """
 
     @abstractmethod
-    def get_by_id(self, pipeline_id: str) -> Pipeline:
-        """Find a pipeline by its identifier."""
+    def get_by_id(self, pipeline_id: str) -> PipelineBuilder:
+        """Find a pipeline definition by its identifier."""
         raise NotImplementedError
 
 

@@ -46,7 +46,7 @@ class Step(BaseModel):
 
 1. `prepared = component.prepare(list(self.input_artifacts))`: as entradas vão como **lista**, na ordem de declaração. O componente materializa o que precisa (contrato preservado; [ciclo de vida](artifact-lifecycle.md)).
 2. `references = component.execute(prepared)`: o componente processa e grava as saídas nas próprias referências.
-3. **Conferência das saídas:** `tuple(references)` precisa ser igual a `self.output_artifacts`. A igualdade é a do Pydantic (mesmo tipo, `name` e `location`), posição a posição. Instâncias diferentes e equivalentes passam; nome, localização, tipo, quantidade ou ordem diferentes levantam `ValueError`:
+3. **Conferência das saídas:** `tuple(references)` precisa ser igual a `self.output_artifacts`, que desde 10/12/2026 é a declaração do próprio componente ([ADR 018](../adr/018-data-flow-validated-on-construction.md)); uma divergência só vem de um componente que grava fora do que declara. A igualdade é a do Pydantic (mesmo tipo, `name` e `location`), posição a posição. Instâncias diferentes e equivalentes passam; nome, localização, tipo, quantidade ou ordem diferentes levantam `ValueError`:
 
    ```text
    Step 'count' expected outputs [...] but the component returned [...].
@@ -91,12 +91,14 @@ Se `visualize` falhar, o runner levanta `StepExecutionError` com `step_name == "
 
 ## Limitações (verificadas nos testes; não resolvidas)
 
-1. **Conferência depois da escrita:** com um destino divergente, o arquivo do componente já existe quando o `ValueError` aparece.
-2. **Referências compartilhadas mutáveis:** `ArtifactReference` usa `validate_assignment`, mas não é `frozen`, e a imutabilidade do `Step` é rasa. Quando componente e `Step` compartilham a mesma instância, mudar `location` move os dois lados e a conferência passa. Ela só detecta divergências entre instâncias diferentes.
-3. **Sem *rollback*:** depois de uma falha, as saídas das etapas concluídas ficam no disco.
-4. **Caminhos fixos:** execuções do mesmo pipeline gravam nos mesmos arquivos; uma etapa pode ler um arquivo de uma execução anterior.
-5. **Passagem de artefatos sem conferência:** o `Pipeline` não verifica se as entradas de uma etapa são saídas de outra.
-6. **Fora do escopo:** execução distribuída e concorrente, entrada do `Event` e `PipelineSelector`. Não são dadas como resolvidas ([riscos e perguntas](risks-and-open-questions.md)).
+1. **Conferência depois da escrita:** se um componente gravar fora do que declara, o arquivo já existe quando o `ValueError` aparece.
+2. **Sem *rollback*:** depois de uma falha, as saídas das etapas concluídas ficam no disco.
+3. **Fora do escopo:** execução distribuída e concorrente e `PipelineSelector`. Não são dadas como resolvidas ([riscos e perguntas](risks-and-open-questions.md)).
+
+**Resolvidas em 10/12/2026:**
+- referências compartilhadas mutáveis: `ArtifactReference` ficou `frozen` ([ADR 018](../adr/018-data-flow-validated-on-construction.md));
+- passagem de artefatos sem conferência: o `Pipeline` confere o fluxo de dados na criação ([ADR 018](../adr/018-data-flow-validated-on-construction.md));
+- caminhos fixos entre execuções: cada `Execution` tem diretório próprio e o `PipelineBuilder` monta um `Pipeline` por execução, com o `sensor_data` do `Event` como entrada ([ADR 019](../adr/019-pipeline-definition-and-execution.md), [definição e execução](execution.md)). O runner continua recebendo um `Pipeline` concreto.
 
 ## Execução com o modelo real (verificada em 04/12/2026)
 
@@ -108,12 +110,14 @@ Um script fora do repositório executou o pipeline `detect → (visualize, count
 
 Esse fluxo não faz parte da suíte automatizada.
 
-## Testes (verificados em 04/12/2026)
+## Testes (verificados em 10/12/2026)
 
 Simuladores locais, sem modelo real. Os casos de seleção vêm da antiga suíte do `StepSelector`; os de andamento recebido de fora foram descartados ([ADR 016](../adr/016-step-execution-and-workflow-runner.md), item 7).
 
 | Arquivo | O que cobre |
 |---|---|
-| `tests/unit/pipeline/test_step_execute.py` (13) | entradas como lista e na ordem; várias entradas e saídas; instância equivalente aceita; divergência de nome, localização, tipo, quantidade (a mais e a menos) e ordem; limitação da conferência depois da escrita; limitação da referência compartilhada mutável; falha no `prepare()` impede o `execute()`; `Step` inalterado e `frozen` |
+| `tests/unit/pipeline/test_step_execute.py` (15) | entradas como lista e na ordem; várias entradas e saídas; saídas lidas do componente; instância equivalente aceita; divergência de nome, localização, tipo, quantidade (a mais e a menos) e ordem; declaração quebrada só detectada depois da escrita; referência compartilhada imutável; falha no `prepare()` impede o `execute()`; `Step` inalterado e `frozen` |
 | `tests/unit/workflow_runner/test_workflow_runner.py` (18) | etapas sem dependências primeiro; independentes na ordem de declaração; cadeia; uma etapa; espera por todas as dependências; losango; dependente liberado só pelo próprio ramo; ordem de declaração e não topológica; cada etapa uma vez (`prepare` e depois `execute`); falha para a execução e nomeia a etapa; irmão não iniciado depois da falha; `StepExecutionError` é `RuntimeError`; execução incompleta nunca silenciosa; argumento que não é `Pipeline` (3, parametrizado); pipeline inalterado; reuso |
-| `tests/integration/workflow_runner/test_detection_flow.py` (4) | `ObjectDetectionComponent` com `FakeDetector`, `DetectionVisualizationComponent` e `ClassCountingComponent` reais: fluxo completo; arquivos idênticos ao encadeamento manual dos componentes (bytes dos JSONs e pixels da imagem) e ordem `detect → visualize → count`; imagem ausente falha em `detect` sem saídas; `output_reference` divergente falha em `count` |
+| `tests/integration/workflow_runner/test_detection_flow.py` (7) | `ObjectDetectionComponent` com `FakeDetector`, `DetectionVisualizationComponent` e `ClassCountingComponent` reais: fluxo completo; arquivos idênticos ao encadeamento manual dos componentes (bytes dos JSONs e pixels da imagem) e ordem `detect → visualize → count`; imagem ausente falha em `detect` sem saídas; a saída de `count` segue o componente; duas etapas no mesmo arquivo recusadas antes de executar; zero detecções; entrada JPEG |
+| `tests/integration/workflow_runner/test_artifact_passing.py` (5) | referências equivalentes em instâncias diferentes ligam as etapas; recusados na montagem, sem arquivos gravados: entradas trocadas, arquivo antigo que nenhuma etapa grava, leitura sem dependência, referência divergente do produtor |
+| `tests/integration/workflow_runner/test_execution_flow.py` (3) | `Event` → `Execution` → `PipelineBuilder` → `WorkflowRunner`: saídas no diretório da execução; duas execuções do mesmo builder sem sobrescrita; cada sensor com a própria imagem |

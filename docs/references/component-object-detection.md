@@ -24,30 +24,27 @@ sources:
 
 Arquivo: `mlops_workflows/components/object_detection/object_detection_component.py` (commit `c629973`).
 
-O construtor recebe:
+O construtor recebe, validado por `@validate_call` estrito ([ADR 017](../adr/017-declared-component-contract.md)):
 - `detector: ObjectDetector`: a dependência injetada que implementa `detect(image)`;
 - `output_reference: DetectionReference`: o destino do JSON.
 
+Tipo errado em qualquer um gera `pydantic.ValidationError`.
+
+**Contrato declarado:** `input_types = (ImageReference,)` e `output_artifacts = (output_reference,)`.
+
 ## `prepare(input_artifacts)`
 
-- Exige exatamente um `ImageReference`; senão gera `ValueError("Expected exactly one ImageReference.")`.
-- Retorna **`np.ndarray`** (`content.data`).
-- **Divergência consciente com a convenção de devolver conteúdos:** o usuário decidiu não refatorar este componente por enquanto.
-- **Risco se for refatorado:**
-  - o teste unitário `test_prepare_loads_image_from_reference` troca `materialize()` por um `SimpleNamespace`;
-  - `examples/demo_detection.py` e o teste com ONNX real usam o `np.ndarray` retornado.
+- Confere as entradas com `validate_inputs`: exatamente um `ImageReference`; senão `ValidationError`.
+- Retorna **`ImageContent`** desde 10/12/2026, seguindo o [ADR 002](../adr/002-prepare-returns-artifact-contents.md). Antes devolvia o `np.ndarray` cru; a mudança foi aprovada no item 6 do roteiro de melhorias.
+- `examples/demo_detection.py` e o teste com ONNX real foram ajustados para usar `.data`.
 
 ## `execute(prepared_data)`
 
-- Exige `np.ndarray`; senão gera `TypeError`.
-- Chama `self.detector.detect(...)`, cria `DetectionContent(data=detections)`, salva o JSON em `output_reference` e retorna `[output_reference]`.
+- Exige um `ImageContent` (`TypeAdapter`); senão `ValidationError`.
+- Chama `self.detector.detect(prepared_data.data)`, cria `DetectionContent(data=detections)`, salva o JSON em `output_reference` e retorna `[output_reference]`.
 
 ## Testes
 
-- 6 unitários com `FakeDetector`.
+- 8 unitários com `FakeDetector`, inclusive a declaração de entradas e saídas e a recusa de dependências inválidas no construtor.
 - 1 de integração com ONNX real, pulado se as variáveis `DETECTION_MODEL_PATH` e `DETECTION_IMAGE_PATH` não estiverem definidas.
-- Esse teste passou em 17/11/2026 com `best.onnx` (YOLO11n: RBC, WBC, Platelets).
-
-## Pendências
-
-- Uniformizar o `prepare()` com a convenção de conteúdos: só com aprovação.
+- Esse teste passou em 17/11/2026 com `best.onnx` (YOLO11n: RBC, WBC, Platelets). Executado de novo em 10/12/2026, depois da mudança para `ImageContent`: passou (2 passed, 535 deselected, com `-m real_model`).

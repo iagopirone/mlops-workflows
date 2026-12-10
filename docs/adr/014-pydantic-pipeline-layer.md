@@ -103,3 +103,12 @@ Registrada aqui, sem ADR próprio, a pedido do usuário: é a mesma convenção 
 - **Decisão (aprovada pelo usuário em 07/12/2026):** `pipeline_id`, `shop_id` e `sensor_id` passam a usar `Field(pattern=r"\S")`, como o item 5. Erro: `string_pattern_mismatch`. Os nomes continuam sem normalização.
 - **Aplicação do item 7 (verificada em 07/12/2026):** com `sensor_data: ArtifactReference`, um `dict` gerava um `TypeError` cru, ao tentar instanciar a classe abstrata. O campo passou a `InstanceOf[ArtifactReference]` (erro `is_instance_of`). O tipo aceito continua o mesmo, e a instância é guardada sem cópia.
 - **Sem mudança:** os quatro campos, `strict=True` e `extra="forbid"`. O `Event` não ganhou `frozen`. Veja [evento de entrada](../references/event.md).
+
+## Atualização de 10/12/2026 (ADR 017 e ADR 018)
+
+A convenção chegou aos componentes:
+- construtores com `@validate_call` estrito;
+- `validate_inputs` e `TypeAdapter` no lugar de `isinstance`;
+- `ArtifactReference` passou de `validate_assignment` para `frozen`.
+
+Veja o [ADR 017](017-declared-component-contract.md) e o [ADR 018](018-data-flow-validated-on-construction.md).

@@ -43,13 +43,13 @@ ClassCountingComponent(
 )
 ```
 
-- `classes`: `None` ou `list[str]`; outro tipo gera `TypeError` (uma `str` solta, por exemplo, não é aceita como lista). Nomes repetidos geram `ValueError`. A lista é **copiada**, então alterar a original depois não muda o componente.
+- `classes`: `None` ou `list[str]`; outro tipo gera `pydantic.ValidationError` (uma `str` solta, por exemplo, não é aceita como lista). Nomes repetidos também geram `ValidationError`, por um `AfterValidator` (desde 10/12/2026, [ADR 017](../adr/017-declared-component-contract.md)). A lista é **copiada**, então alterar a original depois não muda o componente.
 - `output_reference`: o `ClassCountReference` onde a contagem é gravada.
 
 ## Entradas e saída
 
-- **`prepare(input_artifacts)`:** exige exatamente um `DetectionReference`; senão `ValueError`. Devolve o `DetectionContent` materializado (convenção do [ADR 002](../adr/002-prepare-returns-artifact-contents.md)).
-- **`execute(prepared_data)`:** exige um `DetectionContent`; senão `TypeError`, sem gravar nada. Monta e valida o `ClassCount` **antes** de gravar, salva com `ClassCountContent.dematerialize(output_reference)` e devolve `[output_reference]`.
+- **`prepare(input_artifacts)`:** confere com `validate_inputs` que há exatamente um `DetectionReference` (`input_types` (desde 10/12/2026, [ADR 017](../adr/017-declared-component-contract.md))); senão `ValidationError`. Devolve o `DetectionContent` materializado (convenção do [ADR 002](../adr/002-prepare-returns-artifact-contents.md)).
+- **`execute(prepared_data)`:** exige um `DetectionContent`; senão `ValidationError`, sem gravar nada. Monta e valida o `ClassCount` **antes** de gravar, salva com `ClassCountContent.dematerialize(output_reference)` e devolve `[output_reference]`.
 - **Saída:** JSON descrito em [artefato de contagem](artifact-class-count.md).
 
 ## Modos

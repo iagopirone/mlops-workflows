@@ -1,6 +1,7 @@
 """Tests for the class counting component."""
 
 import pytest
+from pydantic import ValidationError
 
 from mlops_workflows.artifacts.class_count.class_count_reference import (
     ClassCountReference,
@@ -183,13 +184,13 @@ def test_configured_classes_are_copied(blood_detections, output_reference):
 @pytest.mark.parametrize("classes", ["RBC", ("RBC",), ["RBC", 1]])
 def test_constructor_rejects_invalid_classes(output_reference, classes):
     """Require None or a list of class names."""
-    with pytest.raises(TypeError):
+    with pytest.raises(ValidationError):
         ClassCountingComponent(classes, output_reference)
 
 
 def test_constructor_rejects_duplicate_classes(output_reference):
     """Reject a domain with repeated classes."""
-    with pytest.raises(ValueError):
+    with pytest.raises(ValidationError, match="unique"):
         ClassCountingComponent(["RBC", "WBC", "RBC"], output_reference)
 
 
@@ -235,7 +236,7 @@ def test_execute_rejects_invalid_data(tmp_path, output_reference, prepared_data)
     """Reject anything but a DetectionContent, without writing output."""
     component = ClassCountingComponent(None, output_reference)
 
-    with pytest.raises(TypeError):
+    with pytest.raises(ValidationError):
         component.execute(prepared_data)
 
     assert not (tmp_path / "counts.json").exists()

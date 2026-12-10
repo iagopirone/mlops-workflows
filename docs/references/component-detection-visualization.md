@@ -42,17 +42,17 @@ Arquivo: `mlops_workflows/components/detection_visualization/detection_visualiza
 def prepare(
     self, input_artifacts: list[ArtifactReference]
 ) -> tuple[ImageContent, DetectionContent]:
-    # Validate count, order and types; raise ValueError otherwise.
-    image_content = input_artifacts[0].materialize()
-    detection_content = input_artifacts[1].materialize()
-    return image_content, detection_content
+    image_reference, detection_reference = self.validate_inputs(input_artifacts)
+    return image_reference.materialize(), detection_reference.materialize()
 ```
+
+- **Contrato declarado** (desde 10/12/2026, [ADR 017](../adr/017-declared-component-contract.md)): `input_types = (ImageReference, DetectionReference)` e `output_artifacts = (output_reference,)`. Entradas erradas (quantidade, ordem ou tipo) geram `pydantic.ValidationError`. O construtor usa `@validate_call` estrito: um `output_reference` que não é `ImageReference` gera `ValidationError`.
 
 Retorna os **conteúdos dos artefatos**, não os campos `.data`. A decisão foi do usuário, e a implementação foi aprovada em 17/11/2026.
 
 ## `execute()`
 
-- Exige uma tupla `(ImageContent, DetectionContent)`; senão gera `TypeError`. Tupla incompleta, ordem invertida, `np.ndarray` puro e `list` pura também são rejeitados.
+- Exige uma tupla `(ImageContent, DetectionContent)`; senão gera `pydantic.ValidationError` (antes de 10/12/2026, `TypeError`). Tupla incompleta, ordem invertida, `np.ndarray` puro e `list` pura também são rejeitados.
 - Copia os pixels com `image_content.data.copy()`, então a imagem original não é alterada.
 - Para cada `Detection`, desenha `cv2.rectangle` (verde, espessura 2) e `cv2.putText`.
   - O rótulo é `"{cls} {conf:.2f}"`.

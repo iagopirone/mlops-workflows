@@ -2,6 +2,111 @@
 
 Entradas da mais recente para a mais antiga. Datas absolutas. Formato e regras em [diretrizes OKF](references/okf-guidelines.md#log).
 
+## 2026-12-10
+
+**Itens 6, 8 e 7 do roteiro de melhorias (ADRs 017, 018 e 019)**
+
+- **Contexto:**
+  - o usuário pediu uma avaliação da análise arquitetural feita pelo ChatGPT (PDF local, fora do Git) e um roteiro de 8 melhorias;
+  - depois de ouvir o líder, reordenou o roteiro por prioridade (7, 8, 6, 4, 3, 5, 1, 2) e pediu para aplicar, testar e validar **só os itens 7, 8 e 6**;
+  - a implementação seguiu a ordem 6 → 8 → 7, porque cada item usa o anterior;
+  - foi feita na branch nova `feature/definicao-execucao`, criada a partir da `feature/evento-entrada` (`ae96e4d`), com as alterações locais preservadas. Nada foi commitado.
+- **Decisões do usuário:** fonte única das saídas no componente (alternativa C); diretório `<raiz>/<shop>/<sensor>/<execution_id>`; aprovação das 5 mudanças de contrato:
+  1. `prepare()` do YOLO devolve `ImageContent`;
+  2. `Step` sem o campo `output_artifacts`;
+  3. `Pipeline.inputs`;
+  4. `ArtifactReference` `frozen`;
+  5. `PipelineRepository` devolve `PipelineBuilder`.
+- **Item 6 ([ADR 017](adr/017-declared-component-contract.md)):**
+  - `Component` ganha `input_types`, `output_artifacts` e `validate_inputs`;
+  - os cinco componentes e o `DetectionReference` trocam `isinstance`/`TypeError` por Pydantic;
+  - `ObjectDetectionComponent.prepare()` devolve `ImageContent`;
+  - `examples/demo_detection.py` e o teste real foram ajustados.
+- **Item 8 ([ADR 018](adr/018-data-flow-validated-on-construction.md)):**
+  - `Step.output_artifacts` lê o componente;
+  - as entradas da etapa são conferidas na criação;
+  - `Pipeline.inputs` e as regras de fluxo de dados: entrada declarada ou saída de ancestral, sem dois produtores no mesmo `location`, sem gravar sobre entrada;
+  - `ArtifactReference` imutável.
+- **Item 7 ([ADR 019](adr/019-pipeline-definition-and-execution.md)):**
+  - pacote `mlops_workflows/execution/`, com `Execution.start` (diretório exclusivo, recusa diretório existente e ids que não são nome de diretório) e `PipelineBuilder` (`sensor_data` do `Event` como entrada);
+  - `PipelineRepository.get_by_id() -> PipelineBuilder`.
+  - Página nova: [definição e execução](references/execution.md).
+- **Validação (comandos canônicos):**
+  - suíte 535 passed + 2 skipped (antes, 476 + 2);
+  - experimentos 332 + 1 skipped;
+  - Ruff `check --no-fix` e `format --check` OK, também em `experiments`;
+  - `okf_lint` OK.
+  - teste com o YOLO real (`-m real_model`, autorizado pelo usuário): 2 passed, 535 deselected.
+- **Documentos vivos atualizados:**
+  - contratos, componentes e as páginas de cada componente;
+  - pipeline, WorkflowRunner, evento e ciclo de vida;
+  - mecanismos transitórios (saiu o `prepare()` divergente) e invariantes (I19 e I20);
+  - riscos (perguntas 1–3 respondidas) e testes;
+  - playbooks de componente e artefato;
+  - diagramas da arquitetura do pipeline e da visão geral.
+- **Limitações:**
+  - caminhos comparados como texto;
+  - diretório da execução não é limpo em caso de falha;
+  - `PipelineRepository` e `PipelineSelector` continuam sem implementação.
+
+## 2026-12-09
+
+**Nova apresentação para o time, com demo ao vivo pelo `WorkflowRunner`** (plano aprovado pelo usuário; material fora do Git, em `/home/visioer/Projetos/apresentacao-mlops-workflows-2026-12/`; não versionar nem publicar)
+
+- **Decisões do usuário:** slides HTML locais; demo com várias imagens do BCCD; pasta nova, preservando a apresentação de 02/12/2026 (`../apresentacao-mlops-workflows/`, só lida, sem alteração).
+- **Material:**
+  - `slides/index.html`: 14 slides autocontidos, sem rede, com as imagens em `slides/img/`;
+  - `demo/executar_pipeline.py`: um `Pipeline` detect → visualize + count por imagem, executado por `WorkflowRunner().run()`, com o `YoloDetector` carregado uma vez e injetado. Um invólucro local (`TimedComponent`) só imprime o progresso e repassa as mesmas referências;
+  - `demo/roteiro-apresentacao.md`: roteiro com o plano B;
+  - `resultados/`: saídas reais do ensaio, protegidas no script, com `SHA256SUMS` (24 arquivos).
+- **Ensaio real (YOLO ONNX em CPU, 09/12/2026):**
+
+  | Imagem | RBC / WBC / Plaq. |
+  |---|---|
+  | BloodImage_00236 | 15 / 1 / 1 |
+  | BloodImage_00031 | 16 / 2 / 1 |
+  | BloodImage_00065 | 6 / 2 / 0 |
+  | BloodImage_00068 | 10 / 1 / 3 |
+  | BloodImage_00135 | 15 / 1 / 2 |
+
+  - Cerca de 0,1 s por pipeline;
+  - o `detections.json` da 00236 é idêntico (`cmp`) ao da demo manual de 02/12/2026;
+  - uma segunda execução a partir da pasta final reproduziu as mesmas contagens.
+- **Observação (hipótese):** na BloodImage_00135, a anotação do BCCD não tem WBC, mas a imagem mostra um leucócito, que o YOLO detectou com 0,91. Pode ser uma lacuna da anotação; não foi verificado.
+- **Divergência apontada, não corrigida:** a ref local `origin/rc` (`fe32101`) tem os PRs #5 a #13 mesclados. A tabela "Integração por branch" do [status](references/status.md) ainda lista os #6, #7, #8, #9, #10 e #11 como abertos. A ref não foi atualizada com `git fetch` (sem rede no sandbox).
+- **Validação:**
+  - suíte 476 passed + 2 skipped (comando canônico);
+  - `ruff check --no-fix` e `ruff format --check` do script: OK;
+  - `sha256sum -c` na pasta final: OK;
+  - slides 4, 6, 11 e 12 renderizados no Firefox headless e conferidos.
+  - Nenhum código do pacote foi alterado.
+- **Ajustes pedidos pelo usuário no mesmo dia:**
+  - mostrar só o estado atual: saíram as comparações com 02/12/2026;
+  - não mencionar PRs: a legenda passou a ter implementado, experimental e não implementado;
+  - novo slide com o diagrama da arquitetura com setas (`WorkflowRunner` → `Pipeline` → `Step` → `Component` → artefatos → arquivos; detector injetado; `Event`, `PipelineSelector` e `PipelineRepository` planejados).
+  - O objetivo declarado da apresentação: mostrar a arquitetura atual, como as camadas se conectam, e o pipeline de detecção de células rodando de ponta a ponta, automaticamente.
+- **Suíte com o YOLO real** (autorizada pelo usuário): 478 passed, nenhum pulado.
+- **Revisão completa da apresentação** (plano aprovado pelo usuário): 16 slides.
+  - **Estrutura:** arquitetura atual; demo; próximos passos.
+  - **Classificação, conferida no código:**
+    - VQA e parser de texto: "implementados, não integrados", porque o pacote não tem `VisualQuestionAnswerer` real;
+    - `Event`: validado, sem consumidor;
+    - vídeo: sem componente que o use;
+    - relatório de execução: usado só em `experiments/e2e`;
+    - `PipelineRepository` (interface) e `PipelineSelector` (esqueleto): pendentes.
+  - **Diagramas novos:**
+    - relações entre as classes;
+    - sequência de execução de uma etapa;
+    - pipeline com as duas entradas do `visualize`;
+    - grafo × ordem de declaração;
+    - arquitetura futura (API, worker, banco, armazenamento);
+    - cenário em 8 passos;
+    - sequência de implementação com dependências.
+  - **Arquitetura futura apresentada como proposta.** Banco, API, worker e armazenamento por loja, sensor e execução não estão em nenhuma decisão aprovada; o [ADR 001](adr/001-workflow-architecture.md) está "Proposto" e deixa em aberto API ou fila e a tecnologia de armazenamento.
+  - **Script da demo:** a impressão passou a mostrar etapa, componente, entradas e saída. As 5 saídas do YOLO real são idênticas (`cmp`) às preparadas.
+  - **Renderização:** os 16 slides foram renderizados no Firefox headless e revisados. Foram corrigidos textos cortados e sobrepostos e uma seta cruzada. Resta um cruzamento de linhas no slide 13, que não esconde nenhum rótulo.
+- **Apresentação reduzida a 11 slides** (pedido do usuário, por falta de tempo): saíram Camadas, Original × anotada, Testes, Cenário e Limitações. A galeria passou a mostrar as 5 imagens; o número de testes e o cenário ficaram no roteiro, como fala.
+
 ## 2026-12-07
 
 **VISRES-303 — `Event` organizado e validado** (plano aprovado pelo usuário, inclusive a padronização dos identificadores; commit, push e PR autorizados pelo usuário)

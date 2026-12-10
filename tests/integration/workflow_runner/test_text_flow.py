@@ -75,6 +75,7 @@ def build_pipeline(directory, response: str) -> Pipeline:
 
     return Pipeline(
         pipeline_id="text-detections",
+        inputs=(image, prompt),
         steps=(
             Step(
                 step_name="answer",
@@ -82,7 +83,6 @@ def build_pipeline(directory, response: str) -> Pipeline:
                     FakeAnswerer(response), answer
                 ),
                 input_artifacts=(image, prompt),
-                output_artifacts=(answer,),
             ),
             Step(
                 step_name="parse",
@@ -92,21 +92,18 @@ def build_pipeline(directory, response: str) -> Pipeline:
                 ),
                 depends_on=("answer",),
                 input_artifacts=(image, answer),
-                output_artifacts=(detections,),
             ),
             Step(
                 step_name="visualize",
                 component=DetectionVisualizationComponent(annotated),
                 depends_on=("parse",),
                 input_artifacts=(image, detections),
-                output_artifacts=(annotated,),
             ),
             Step(
                 step_name="count",
                 component=ClassCountingComponent(["WBC", "RBC"], counts),
                 depends_on=("parse",),
                 input_artifacts=(detections,),
-                output_artifacts=(counts,),
             ),
         ),
     )

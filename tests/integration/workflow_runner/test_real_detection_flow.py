@@ -52,26 +52,24 @@ def build_pipeline(directory: Path, model_path: str, image_path: str) -> Pipelin
 
     return Pipeline(
         pipeline_id="blood-cells-real",
+        inputs=(image,),
         steps=(
             Step(
                 step_name="detect",
                 component=ObjectDetectionComponent(detector, detections),
                 input_artifacts=(image,),
-                output_artifacts=(detections,),
             ),
             Step(
                 step_name="visualize",
                 component=DetectionVisualizationComponent(annotated),
                 depends_on=("detect",),
                 input_artifacts=(image, detections),
-                output_artifacts=(annotated,),
             ),
             Step(
                 step_name="count",
                 component=ClassCountingComponent(None, counts),
                 depends_on=("detect",),
                 input_artifacts=(detections,),
-                output_artifacts=(counts,),
             ),
         ),
     )

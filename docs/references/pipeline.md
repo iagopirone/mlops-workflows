@@ -28,8 +28,8 @@ Este módulo **define e valida** a estrutura de um pipeline, e desde 04/12/2026 
 | Arquivo | Conteúdo |
 |---|---|
 | `mlops_workflows/pipeline/step.py` | `Step`: uso de um componente no pipeline e sua execução (`execute()`) |
-| `mlops_workflows/pipeline/pipeline.py` | `Pipeline`: identificador e etapas, validados na criação |
-| `mlops_workflows/domain.py` | Interface `PipelineRepository` e esqueleto `PipelineSelector`; importa `Pipeline` de `pipeline/` e `Event` de `event/` |
+| `mlops_workflows/pipeline/pipeline.py` | `Pipeline`: identificador, entradas externas e etapas, validados na criação (estrutura e fluxo de dados) |
+| `mlops_workflows/domain.py` | Interface `PipelineRepository` (devolve um `PipelineBuilder`, [ADR 019](../adr/019-pipeline-definition-and-execution.md)) e esqueleto `PipelineSelector` |
 
 ## `Step`
 
@@ -46,22 +46,27 @@ class Step(BaseModel):
     component: Component
     depends_on: tuple[str, ...] = ()
     input_artifacts: tuple[InstanceOf[ArtifactReference], ...] = ()
-    output_artifacts: tuple[InstanceOf[ArtifactReference], ...] = ()
+
+    @property
+    def output_artifacts(self) -> tuple[ArtifactReference, ...]:
+        return tuple(self.component.output_artifacts)
 ```
 
 - `step_name` identifica a etapa dentro do pipeline.
 - `depends_on` lista os `step_name` das etapas que precisam terminar antes desta começar.
-- A etapa é imutável **na estrutura**: nome, dependências e as tuplas de artefatos. A imutabilidade é rasa: as referências de artefatos e o componente guardados nela continuam mutáveis (ADR 012).
+- **Saídas com fonte única** (desde 10/12/2026, [ADR 018](../adr/018-data-flow-validated-on-construction.md)): `output_artifacts` não é campo; é lido do componente. Passar `output_artifacts` ao `Step` é recusado (`extra_forbidden`).
+- **Entradas conferidas na criação:** `component.validate_inputs(input_artifacts)` confere quantidade, ordem e tipo ([ADR 017](../adr/017-declared-component-contract.md)). Uma divergência vira `ValidationError` com a mensagem `Step '<nome>' inputs do not match its component, which expects [...]`.
+- A etapa é imutável na estrutura, e as referências de artefatos também são imutáveis desde 10/12/2026. O estado interno do componente continua mutável.
 - **Recusa, sempre com `pydantic.ValidationError`** ([ADR 014](../adr/014-pydantic-pipeline-layer.md)). Entre parênteses, o `type` do erro:
   - `component` que não é instância de `Component` (`is_instance_of`);
-  - item de `input_artifacts` ou `output_artifacts` que não é instância de `ArtifactReference`, inclusive `dict` (`is_instance_of`);
+  - item de `input_artifacts` que não é instância de `ArtifactReference`, inclusive `dict` (`is_instance_of`);
   - nome que não é texto (`string_type`);
   - nome vazio ou em branco (`string_pattern_mismatch`);
   - lista no lugar de tupla (`tuple_type`);
   - dependência que não é texto (`string_type`);
   - campo desconhecido (`extra_forbidden`);
   - alteração depois da criação (`frozen_instance`);
-  - autodependência e dependência repetida (`value_error`, no `model_validator`).
+  - autodependência, dependência repetida e entradas que não batem com o componente (`value_error`, no `model_validator`).
 
 ### `Step.execute()`
 
@@ -70,9 +75,9 @@ def execute(self) -> list[ArtifactReference]: ...
 ```
 
 - Chama `component.prepare(list(self.input_artifacts))` e entrega o resultado a `component.execute(...)`. As entradas vão como lista, na ordem de declaração.
-- Confere as referências devolvidas contra `output_artifacts`: mesmo tipo, `name` e `location` (igualdade do Pydantic), na mesma ordem e quantidade. Uma divergência levanta `ValueError` com o nome da etapa, as esperadas e as recebidas.
+- Confere as referências devolvidas contra `output_artifacts` (a declaração do próprio componente): mesmo tipo, `name` e `location` (igualdade do Pydantic), na mesma ordem e quantidade. Uma divergência levanta `ValueError` com o nome da etapa, as esperadas e as recebidas. Ela só acontece se o componente gravar fora do que declara.
 - Não altera o `Step`. As exceções do componente passam sem embrulhar.
-- Limitações (conferência depois da escrita, referências compartilhadas mutáveis) em [WorkflowRunner e execução das etapas](workflow-runner.md), seção "Limitações".
+- Limitações (conferência depois da escrita) em [WorkflowRunner e execução das etapas](workflow-runner.md), seção "Limitações".
 
 ## `Pipeline`
 
@@ -81,14 +86,17 @@ class Pipeline(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", frozen=True)
 
     pipeline_id: str = Field(pattern=r"\S")
+    inputs: tuple[InstanceOf[ArtifactReference], ...] = ()
     steps: tuple[InstanceOf[Step], ...] = Field(min_length=1)
 ```
+
+- `inputs` declara as entradas externas do pipeline, como a imagem do sensor ou um prompt fixo. Desde 10/12/2026 ([ADR 018](../adr/018-data-flow-validated-on-construction.md)); o `PipelineBuilder` preenche com o `sensor_data` do evento ([definição e execução](execution.md)).
 
 - **Todas as etapas têm a mesma estrutura** ([ADR 015](../adr/015-terminal-steps-without-finalization.md)). Não há campo `finalization` nem propriedade `all_steps`.
 - **Etapa terminal:** aquela da qual nenhuma outra depende. Pode haver uma ou várias, sem marcação e sem número obrigatório. Uma etapa de finalização, se existir, é uma `Step` comum.
 - **Ordem de declaração livre:** uma etapa pode vir antes das suas dependências. A ordem de `steps` é preservada e usada pelo `WorkflowRunner` para escolher entre as etapas prontas.
 - `InstanceOf` aceita só instâncias de `Step`, nunca `dict`, e as guarda sem cópia (`pipeline.steps[0] is step`).
-- **Regras verificadas na criação, nesta ordem.** Todas levantam `pydantic.ValidationError`. As regras 1–3 são conferidas pelo Pydantic nos campos. As 4–6 ficam num `model_validator(mode="after")`, que só roda se os campos forem válidos, e a primeira que falhar gera o erro, com os nomes envolvidos.
+- **Regras verificadas na criação, nesta ordem.** Todas levantam `pydantic.ValidationError`. As regras 1–3 são conferidas pelo Pydantic nos campos. As 4–10 ficam num `model_validator(mode="after")`, que só roda se os campos forem válidos, e a primeira que falhar gera o erro, com os nomes envolvidos.
 
 | # | Regra | `type` ou mensagem de exemplo |
 |---|---|---|
@@ -98,12 +106,16 @@ class Pipeline(BaseModel):
 | 4 | Nomes únicos | `Duplicated step names: a.` |
 | 5 | Toda dependência existe no pipeline | `Dependencies outside the pipeline: b -> missing.` |
 | 6 | Sem ciclos | `Circular dependency: a -> c -> b -> a.` |
+| 7 | Entradas do pipeline não divergem num mesmo `location` | `Pipeline inputs disagree about 'x.png'.` |
+| 8 | Nenhuma etapa grava sobre uma entrada do pipeline | `Step 'x' writes over the pipeline input ...` |
+| 9 | Duas etapas não gravam no mesmo `location` | `Steps 'a' and 'b' write to the same location ...` |
+| 10 | Toda entrada de etapa é entrada do pipeline (igual) ou saída (igual) de uma etapa ancestral, direta ou indireta | `... is neither a pipeline input nor written by any step` / `... without depending on it` |
+
+- As regras 7–10 comparam artefatos por `location`, como texto: `a.json` e `./a.json` contam como diferentes. Elas recusam a leitura de um arquivo antigo que nenhuma etapa grava, a dependência de dados sem dependência de execução e a etapa que lê a própria saída.
 
 - **Removidas em 01/12/2026** (ADR 015): "nenhuma etapa depende da finalização" e "toda etapa tem caminho até a finalização". Uma etapa sem dependências e sem dependentes agora é válida e é terminal.
 
-**O que não é verificado:**
-- quantidade mínima de entradas e saídas de cada etapa;
-- ligação entre a saída de uma etapa e a entrada de outra.
+**O que não é verificado:** equivalência de caminhos escritos de formas diferentes (sem normalização) e a existência dos arquivos de entrada, que só é conferida na execução.
 
 ## Conclusão do workflow
 
@@ -116,12 +128,8 @@ class Pipeline(BaseModel):
 
 Aprovadas ou registradas pelo usuário em 26/11/2026 (ADR 012):
 
-- **Imutabilidade só da estrutura.** Nome, dependências, lista de etapas e as tuplas de artefatos não mudam. Mas:
-  - as referências de artefatos aceitam atribuição, então `step.input_artifacts[0].location = "x"` funciona;
-  - os atributos dos componentes também podem ser alterados, como `ClassCountingComponent.classes`.
-
-  Uma execução ainda pode alterar uma referência ou um componente compartilhado. Desde 04/12/2026 há um efeito verificado: se componente e `Step` compartilham a mesma referência, mudá-la depois da montagem passa despercebido pela conferência das saídas ([ADR 016](../adr/016-step-execution-and-workflow-runner.md)).
-- **Sem `hash` com artefatos:** um `Step` que guarda referências de artefatos não pode ser chave de `dict` ou `set`. O `WorkflowRunner` acompanha as etapas pelo `step_name`.
+- **Componentes mutáveis.** Estrutura e referências são imutáveis (referências desde 10/12/2026, [ADR 018](../adr/018-data-flow-validated-on-construction.md)), mas os atributos dos componentes podem ser alterados, como `ClassCountingComponent.classes`.
+- **Sem `hash` de `Step`:** um `Step` não é usado como chave de `dict` ou `set`. O `WorkflowRunner` acompanha as etapas pelo `step_name`.
 - **Nomes não normalizados:** `"a"` e `" a"` são etapas diferentes.
 - **Busca de ciclos recursiva:** em cadeias muito longas, da ordem de mil etapas, deve falhar. Isso é **hipótese**, não testada.
 
@@ -144,15 +152,16 @@ detect ──┬──> visualize   (terminal)
 
 A execução desse mesmo fluxo com componentes reais e o `FakeDetector`, gravando arquivos em diretório temporário, está em `tests/integration/workflow_runner/test_detection_flow.py` ([WorkflowRunner e execução das etapas](workflow-runner.md)).
 
-## Testes (verificados em 01/12/2026)
+## Testes (verificados em 10/12/2026)
 
-`test_step_execute.py` foi acrescentado e verificado em 04/12/2026.
+`test_step_execute.py` foi acrescentado em 04/12/2026, e `test_pipeline_data_flow.py` em 10/12/2026.
 
 | Arquivo | Testes | O que cobre |
 |---|---:|---|
-| `tests/unit/pipeline/test_step.py` | 19 | campos e padrões; tipos recusados pelo Pydantic (`loc` e `type`): `component`, artefatos (inclusive `dict` e tupla mista), nome, listas, dependência que não é texto; nome em branco; autodependência; dependência repetida; campo desconhecido; imutabilidade |
+| `tests/unit/pipeline/test_step.py` | 21 | campos e padrões; entradas que não batem com o componente (faltando, tipo errado, a mais, ordem trocada); `output_artifacts` recusado como campo; tipos recusados pelo Pydantic (`loc` e `type`): `component`, artefatos (inclusive `dict` e tupla mista), nome, listas, dependência que não é texto; nome em branco; autodependência; dependência repetida; campo desconhecido; imutabilidade |
 | `tests/unit/pipeline/test_pipeline.py` | 22 | aceitos: uma etapa, sequencial, várias etapas terminais, ramos independentes que nunca se juntam, ramos paralelos que se juntam, etapas desconectadas, declaração fora da ordem topológica; preservação das instâncias; recusados: identificador, `steps` vazio, lista, item que não é `Step`, `dict`, campo `finalization`, nomes duplicados, dependência inexistente, ciclos (dois e três passos, e ao lado de um ramo válido); imutabilidade |
 | `tests/unit/pipeline/test_example_pipeline.py` | 2 | exemplo aceito na ordem de declaração; `visualize` e `count` são as etapas terminais e dependem só de `detect` |
-| `tests/unit/pipeline/test_step_execute.py` | 13 | `Step.execute()`: entradas como lista e na ordem; várias entradas e saídas; conferência das saídas (instância equivalente aceita; nome, localização, tipo, quantidade e ordem divergentes recusados); limitações da conferência; falha no `prepare()`; `Step` inalterado |
+| `tests/unit/pipeline/test_step_execute.py` | 15 | `Step.execute()`: entradas como lista e na ordem; várias entradas e saídas; saídas lidas do componente; conferência do retorno (instância equivalente aceita; nome, localização, tipo, quantidade e ordem divergentes recusados); declaração quebrada só detectada depois da escrita; referência compartilhada imutável; falha no `prepare()`; `Step` inalterado |
+| `tests/unit/pipeline/test_pipeline_data_flow.py` | 14 | entradas e saídas de ancestrais aceitas (inclusive indiretos e fora de ordem); recusados: entrada sem origem, leitura sem dependência, etapa que lê a própria saída, dois produtores no mesmo `location`, gravação sobre entrada, referência divergente do produtor e da entrada, entradas divergentes entre si, `inputs` de tipo errado |
 
-`tests/unit/pipeline/conftest.py` fornece um `PlaceholderComponent`, que só preenche o campo `component`, e, para `test_step_execute.py`, um `RecordingComponent` (registra as chamadas, devolve referências configuradas e falha sob demanda) e um `WritingComponent` (grava um texto na própria referência).
+`tests/unit/pipeline/conftest.py` fornece um `PlaceholderComponent` com entradas e saídas declaráveis (fixture `placeholder`), e, para `test_step_execute.py`, um `RecordingComponent` (registra as chamadas, devolve referências configuradas e falha sob demanda) e um `WritingComponent` (grava um texto na própria referência).

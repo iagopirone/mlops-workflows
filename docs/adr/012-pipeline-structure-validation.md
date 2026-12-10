@@ -150,3 +150,7 @@ sources:
 - **O `Step` deixa de ser só estrutura:** ganhou `execute()`, que chama o componente com `input_artifacts` (como lista, na ordem de declaração) e confere as referências devolvidas contra `output_artifacts` ([ADR 016](016-step-execution-and-workflow-runner.md)). `input_artifacts` passa a ser a lista efetivamente entregue ao `prepare()`.
 - Campos, validações, `frozen` e a imutabilidade rasa continuam como descritos acima. `execute()` não altera o `Step`.
 - **Consequências deste ADR:** o "`StepSelector` e o `WorkflowRunner`" que não existiam: o `StepSelector` foi criado (ADR 013) e depois removido; o `WorkflowRunner` existe em `mlops_workflows/workflow_runner/`. A imutabilidade rasa ganhou um efeito verificado: uma referência compartilhada entre componente e `Step` pode mudar depois da montagem sem que a conferência das saídas perceba.
+
+## Atualização de 10/12/2026 (ADR 018)
+
+O `Pipeline` passou a validar também o fluxo de dados (campo `inputs`; entradas vindas de entrada declarada ou de etapa ancestral; sem dois produtores no mesmo `location`). O `Step` perdeu o campo `output_artifacts`, que passou a ser lido do componente, e confere as entradas na criação. As referências de artefatos ficaram imutáveis, o que resolve a limitação de imutabilidade rasa registrada aqui, exceto para os componentes. Veja o [ADR 018](018-data-flow-validated-on-construction.md).

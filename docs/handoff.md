@@ -17,7 +17,7 @@ sources:
   title: Código, testes e execuções locais
 ---
 
-# Handoff — última atualização: 07/12/2026
+# Handoff — última atualização: 10/12/2026
 
 > Leia este arquivo primeiro. Depois: [status](references/status.md), [log](log.md), as [invariantes](references/invariants.md) e a página técnica da tarefa em curso (índice em [index](index.md)). Regras da documentação: `docs/CLAUDE.md` e [diretrizes OKF](references/okf-guidelines.md). **Modo de trabalho: planejar → executar → validar → documentar, com aprovação do usuário antes de executar.** **O código é a fonte de verdade**; se divergir deste texto, confie no código e corrija este arquivo.
 
@@ -30,8 +30,8 @@ Workflow modular de inferência de ML em Python, com componentes intercambiávei
 ## 2. Contratos a preservar
 
 - `ArtifactReference` (`name`, `location`, `materialize()`) e `ArtifactContent` (`data`, `dematerialize(reference) -> str`): Pydantic `strict`, `extra="forbid"`. Veja [contratos](references/contracts.md).
-- `Component.prepare(list[ArtifactReference]) -> object` e `Component.execute(object) -> list[ArtifactReference]`.
-- **Convenção aprovada:** `prepare()` retorna os **conteúdos** dos artefatos (`ImageContent`, `DetectionContent`, `TextContent`); o `.data` só é acessado dentro de `execute()`. Aplicada no visualizador e no VQA. `ObjectDetectionComponent` **ainda** retorna `np.ndarray`: não alterar sem aprovação.
+- `Component.prepare(list[ArtifactReference]) -> object` e `Component.execute(object) -> list[ArtifactReference]`. Desde 10/12/2026, todo componente declara `input_types` e `output_artifacts` ([ADR 017](adr/017-declared-component-contract.md)).
+- **Convenção aprovada:** `prepare()` retorna os **conteúdos** dos artefatos (`ImageContent`, `DetectionContent`, `TextContent`); o `.data` só é acessado dentro de `execute()`. Aplicada em todos os componentes; o `ObjectDetectionComponent` foi alinhado em 10/12/2026 ([ADR 017](adr/017-declared-component-contract.md)).
 - Modelos entram por injeção de dependência no construtor (`ObjectDetector`, `VisualQuestionAnswerer`).
 - `Detection`: `cls: str`, `conf: float | None` (obrigatório, sem padrão; entre 0 e 1 quando numérico; `null` = fonte sem confiança, **nunca inventar**), `box: [x1, y1, x2, y2]` em pixels da imagem original. Continua em `artifacts/detection/detection.py`.
 - `TextDetectionParser(coordinate_format)`:
@@ -50,12 +50,17 @@ Workflow modular de inferência de ML em Python, com componentes intercambiávei
 - Imagens: `np.ndarray` BGR (OpenCV).
 - **`Step`/`Pipeline` (VISRES-305; revisto em 01/12/2026):** ficam em `mlops_workflows/pipeline/`. São modelos Pydantic estritos e imutáveis na estrutura (`frozen`, tuplas; imutabilidade rasa) ([ADR 014](adr/014-pydantic-pipeline-layer.md)), e tipo e estrutura levantam `ValidationError`. `depends_on` guarda **identificadores**. **`Pipeline(pipeline_id, steps)`, sem finalização e sem `all_steps`** ([ADR 015](adr/015-terminal-steps-without-finalization.md)): todas as etapas são iguais, pode haver várias etapas terminais, e a ordem de declaração é livre. O workflow só termina com sucesso quando todas as etapas foram concluídas, estado acompanhado pelo `WorkflowRunner`. Veja [pipeline](references/pipeline.md) e [ADR 012](adr/012-pipeline-structure-validation.md).
 - **`Step.execute()` e `WorkflowRunner` (04/12/2026, [ADR 016](adr/016-step-execution-and-workflow-runner.md), commit `e17aa11`, PR #16):**
-  - `Step.execute()` chama `component.prepare(list(input_artifacts))` e depois `component.execute(...)`, e confere as referências devolvidas contra `output_artifacts` (`ValueError` se divergirem). Os contratos dos componentes não mudaram;
+  - `Step.execute()` chama `component.prepare(list(input_artifacts))` e depois `component.execute(...)`, e confere as referências devolvidas contra `output_artifacts`, que desde 10/12/2026 é lido do componente ([ADR 018](adr/018-data-flow-validated-on-construction.md)) (`ValueError` se divergirem). Os contratos dos componentes não mudaram;
   - `WorkflowRunner.run(pipeline)` fica em `mlops_workflows/workflow_runner/`: seleciona as etapas não iniciadas com dependências concluídas, na ordem de declaração; executa em sequência; para na primeira falha com `StepExecutionError(step_name)`; confere que todas as etapas concluíram;
   - o `StepSelector`, o `InvalidExecutionStateError` e o `ComponentExecutor` foram **removidos** (o [ADR 013](adr/013-step-selection.md) foi substituído).
   - Veja [WorkflowRunner e execução das etapas](references/workflow-runner.md).
 
-## 3. Estado do Git (07/12/2026)
+## 3. Estado do Git (10/12/2026)
+
+- **Branch atual: `feature/definicao-execucao`**, criada em 10/12/2026 a partir da `feature/evento-entrada` (`ae96e4d`), com autorização. Contém os itens 6, 8 e 7 do roteiro (ADRs 017–019), **sem commit e sem push**. `docs/handoff.md` e `docs/log.md` já tinham alterações de 09/12/2026 não commitadas antes desta tarefa.
+- Os arquivos não versionados da raiz (`.bashrc`, `.mcp.json`, `.vscode` etc.) são marcadores do sandbox: não adicionar ao Git.
+
+Estado em 07/12/2026:
 
 - **Branch atual: `test/integracao-workflow`**, criada a partir de `feature/workflow-runner` (`e17aa11`), com upstream `origin/test/integracao-workflow` (conferido com `git branch -vv` em 07/12/2026). Commits:
   - `cd7ef1e`: testes de integração do fluxo pelo runner, o marcador `real_model` e a documentação ([plano](plans/2026-12-04-plan-integration-tests.md));
@@ -162,6 +167,34 @@ Estado anterior (19/11/2026):
   - separar a pesquisa do MIRAGE e a revisão do parser em relatórios (opcional, ver [plano da reorganização](plans/2026-11-18-plan-docs-restructure.md)).
 
 ## 6. Última tarefa executada
+
+**10/12/2026 — CONCLUÍDO (não commitado), branch `feature/definicao-execucao` (criada da `feature/evento-entrada`, `ae96e4d`, com autorização):** itens 6, 8 e 7 do roteiro de melhorias aprovado pelo usuário ([log](log.md#2026-12-10)).
+
+- **Decisões do usuário:**
+  - saídas com fonte única no componente;
+  - diretório `<raiz>/<shop>/<sensor>/<execution_id>`;
+  - `Component` ganha `input_types`/`output_artifacts`;
+  - `ObjectDetectionComponent.prepare()` devolve `ImageContent`;
+  - `ArtifactReference` `frozen`;
+  - `PipelineRepository.get_by_id() -> PipelineBuilder`;
+  - `Pipeline.inputs`.
+- **Item 6 ([ADR 017](adr/017-declared-component-contract.md)):** Pydantic nos 5 componentes e no `DetectionReference`; `Component.validate_inputs`.
+- **Item 8 ([ADR 018](adr/018-data-flow-validated-on-construction.md)):** `Step.output_artifacts` lido do componente; entradas conferidas na criação; `Pipeline.inputs` e regras de fluxo; referências imutáveis.
+- **Item 7 ([ADR 019](adr/019-pipeline-definition-and-execution.md)):** `mlops_workflows/execution/` (`Execution`, `PipelineBuilder`); [definição e execução](references/execution.md).
+- **Validação:**
+  - linha de base 476 + 2 skipped → **535 passed + 2 skipped**;
+  - experimentos 332 + 1 skipped;
+  - Ruff (inclusive `experiments`) e `okf_lint` OK.
+  - teste com o YOLO real (`-m real_model`, autorizado): 2 passed, 535 deselected.
+
+09/12/2026: **nova apresentação para o time**, fora do Git, em `/home/visioer/Projetos/apresentacao-mlops-workflows-2026-12/`. Não versionar nem publicar.
+- O material tem slides HTML locais, o roteiro em `demo/roteiro-apresentacao.md` e a demo ao vivo `demo/executar_pipeline.py`. A demo roda o pipeline detect → visualize + count pelo `WorkflowRunner`, com o YOLO real, em 5 imagens (00236, 00031, 00065, 00068 e 00135).
+- Os resultados reais do ensaio estão em `resultados/`, com `SHA256SUMS`.
+- A demo precisa de uma branch com o PR #16.
+- Nenhum código do pacote foi alterado. A apresentação de 02/12/2026 foi preservada.
+- **Divergência pendente:** a tabela do [status](references/status.md) ainda lista PRs que a ref local `origin/rc` mostra como mesclados (#6 a #11).
+
+Veja o [log](log.md#2026-12-09).
 
 07/12/2026 (tarde): **VISRES-303 — `Event`.** O modelo saiu de `domain.py` para `mlops_workflows/event/event.py`, só como modelo de dados. Os identificadores passaram a `Field(pattern=r"\S")` (decisão do usuário), e `sensor_data` passou a `InstanceOf[ArtifactReference]`, porque um `dict` gerava `TypeError` cru (bug encontrado pelos testes novos). Os quatro campos e os tipos aceitos não mudaram. A padronização foi registrada como atualização do [ADR 014](adr/014-pydantic-pipeline-layer.md#atualização-de-07122026-visres-303-event), sem ADR novo. Foram 28 testes; suíte 476 passed + 2 skipped. Versionada na `feature/evento-entrada`, em PR empilhado sobre o #17. Não há testes de integração, porque o `Event` ainda não colabora com nada; eles entram com a VISRES-306/310. Veja o [log](log.md#2026-12-07) e o [evento de entrada](references/event.md).
 
@@ -270,17 +303,16 @@ Veja o [log](log.md) para o histórico completo.
 - **Validador da documentação:** não é parser YAML completo (lê só os campos que verifica); a conformidade com o `okf-lint.py` oficial **não foi verificada** (ferramenta ausente nesta máquina).
 - **Formatação:** o `ruff format --check` (via `ruff_files`, veja `CLAUDE.md`) também verifica blocos de código Python dentro dos `.md`. Escreva exemplos já formatados.
 - `examples/demo_detection.py` desenha as caixas por conta própria, repetindo o que o visualizador faz. Não foi alterado.
-- `domain.py` contém só o esqueleto `PipelineSelector` (com `NotImplementedError`), a interface `PipelineRepository` e o `Event`, ainda sem uso.
-- **Limitações do ADR 016, registradas e não resolvidas:**
-  - a conferência das saídas acontece depois da escrita;
-  - referências compartilhadas são mutáveis, e a conferência não percebe uma alteração feita depois da montagem;
-  - não há *rollback* depois de uma falha;
-  - os caminhos são fixos entre execuções;
-  - a passagem de artefatos entre etapas não é conferida;
-  - execução distribuída e concorrente estão **fora do escopo**.
+- `domain.py` contém só o esqueleto `PipelineSelector` (com `NotImplementedError`) e a interface `PipelineRepository`, que desde 10/12/2026 devolve um `PipelineBuilder`. O `Event` fica em `mlops_workflows/event/` e é consumido por `Execution` e `PipelineBuilder`.
+- **Limitações do ADR 016** (situação em 10/12/2026):
+  - a conferência das saídas acontece depois da escrita; agora só pega um componente que grava fora do que declara;
+  - não há *rollback* depois de uma falha, e o diretório de uma `Execution` que falhou não é limpo;
+  - execução distribuída e concorrente estão **fora do escopo**;
+  - **resolvidas em 10/12/2026:** referências mutáveis, passagem não conferida e caminhos fixos ([ADR 018](adr/018-data-flow-validated-on-construction.md), [ADR 019](adr/019-pipeline-definition-and-execution.md)).
+  - **Nova limitação:** os caminhos são comparados como texto (`a.json` ≠ `./a.json`).
 
   Veja [WorkflowRunner](references/workflow-runner.md).
-- **Problemas arquiteturais registrados pelos testes de integração (04/12/2026), sem resolver:**
+- **Problemas arquiteturais registrados pelos testes de integração (04/12/2026).** A1, A2, a passagem não conferida, os caminhos fixos, o `prepare` com `np.ndarray` e o `isinstance` foram resolvidos em 10/12/2026 (ADRs 017–019); continuam a falta de *rollback* e de ferramenta de cobertura. Registro original:
   - A1: o `Pipeline` não confere a ordem nem o tipo das entradas contra o componente; o erro só aparece na execução, depois de etapas anteriores gravarem;
   - A2: a mesma instância de componente em duas etapas grava no mesmo `output_reference`, e o erro só é detectado depois da escrita;
   - A3 a A5: passagem não conferida, caminhos fixos e falta de *rollback* (já existiam), `prepare` do detector com `np.ndarray` e `isinstance` nos componentes, e nenhuma ferramenta de cobertura.
@@ -288,6 +320,11 @@ Veja o [log](log.md) para o histórico completo.
   Veja o [plano](plans/2026-12-04-plan-integration-tests.md#7-problemas-arquiteturais-registrados-não-resolvidos).
 
 ## 9. Próxima ação concreta
+
+**Agora (10/12/2026):** o usuário revisa os itens 6, 8 e 7, sem commit, na `feature/definicao-execucao`. Pendências, só com autorização:
+1. revisão do PR da `feature/definicao-execucao` (empilhado sobre o da `feature/evento-entrada`);
+2. ajustar a demo da apresentação de 09/12 (fora do repositório) ao novo contrato;
+3. próximos itens do roteiro, na ordem 4, 3, 5, 1, 2, cada um começando por um plano.
 
 **Agora (07/12/2026, tarde):** os PRs #15, #16, #17 e o da VISRES-303 aguardam revisão, nessa ordem de empilhamento. Nenhum merge sem autorização. Próximas tarefas sugeridas: 306 (`PipelineRepository`), 304 e 310 (`PipelineSelector`), cada uma começando por um plano.
 
@@ -365,6 +402,7 @@ Histórico da frente anterior:
 
 ## 10. Arquivos para retomar
 
+- Itens 6, 8 e 7 (10/12/2026): `mlops_workflows/components/interface.py`, `mlops_workflows/pipeline/{step,pipeline}.py`, `mlops_workflows/execution/{execution,pipeline_builder}.py`, `mlops_workflows/domain.py`, `tests/unit/pipeline/test_pipeline_data_flow.py`, `tests/unit/execution/`, `tests/integration/workflow_runner/test_execution_flow.py`, ADRs 017–019.
 - Evento (VISRES-303, 07/12/2026): `mlops_workflows/event/event.py`, `mlops_workflows/domain.py`, `tests/unit/event/test_event.py`, [evento de entrada](references/event.md).
 - Visão geral para o time (02/12/2026): `docs/diagrams/architecture-overview.md`.
 - Execução e coordenação (ADR 016, 04/12/2026): `mlops_workflows/pipeline/step.py` (`execute`), `mlops_workflows/workflow_runner/{workflow_runner,step_execution_error}.py`, `tests/unit/pipeline/test_step_execute.py`, `tests/unit/workflow_runner/` (`conftest.py`, `test_workflow_runner.py`), `tests/integration/workflow_runner/test_detection_flow.py`. O `StepSelector` (VISRES-308) foi removido; o código antigo está no Git (`fe32101`).

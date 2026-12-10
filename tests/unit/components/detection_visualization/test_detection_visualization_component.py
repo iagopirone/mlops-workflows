@@ -2,6 +2,7 @@
 
 import numpy as np
 import pytest
+from pydantic import ValidationError
 
 from mlops_workflows.artifacts.detection.detection import Detection
 from mlops_workflows.artifacts.detection.detection_content import DetectionContent
@@ -138,23 +139,23 @@ def test_execute_rejects_invalid_data(tmp_path):
         )
     )
 
-    with pytest.raises(TypeError):
+    with pytest.raises(ValidationError):
         component.execute(None)
 
     image = np.zeros((64, 64, 3), dtype=np.uint8)
     image_content = ImageContent(data=image)
     detection_content = DetectionContent(data=[])
 
-    with pytest.raises(TypeError):
+    with pytest.raises(ValidationError):
         component.execute((image_content,))
 
-    with pytest.raises(TypeError):
+    with pytest.raises(ValidationError):
         component.execute((detection_content, image_content))
 
-    with pytest.raises(TypeError):
+    with pytest.raises(ValidationError):
         component.execute((image, detection_content))
 
-    with pytest.raises(TypeError):
+    with pytest.raises(ValidationError):
         component.execute((image_content, []))
 
 
