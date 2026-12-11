@@ -29,6 +29,8 @@ Cada regra tem a origem (ADR, decisão no log ou código). Para mudar uma invari
 | I6 | Classes Pydantic dos artefatos usam `strict=True` e `extra="forbid"`. Desde 01/12/2026, `Step` e `Pipeline` também usam (com `frozen=True`), e os tipos são validados pelo Pydantic, não por `isinstance`. Desde 10/12/2026, os componentes também, e `ArtifactReference` é `frozen` | Código; `CLAUDE.md`; [ADR 014](../adr/014-pydantic-pipeline-layer.md), [ADR 017](../adr/017-declared-component-contract.md) |
 | I19 | As saídas de uma etapa têm **fonte única**: `component.output_artifacts`. Todo `Pipeline` válido tem fluxo de dados conferido na criação: cada entrada de etapa é entrada declarada do pipeline ou saída de uma etapa ancestral, e dois produtores nunca gravam no mesmo `location` | [ADR 018](../adr/018-data-flow-validated-on-construction.md) |
 | I20 | Cada execução grava num diretório próprio e novo (`<raiz>/<shop>/<sensor>/<execution_id>`); uma execução nunca sobrescreve outra | [ADR 019](../adr/019-pipeline-definition-and-execution.md) |
+| I21 | Um único `execution_id` identifica a execução na mensagem, no registro, no diretório de saída e no resultado publicado; o worker nunca gera outro, e a mensagem não carrega o evento | [ADR 021](../adr/021-worker-rabbitmq.md) |
+| I22 | Só tenta de novo o que falhou antes do `try_start` devolver `True`; depois disso a execução é marcada como falha e a mensagem vai para a DLQ | [ADR 021](../adr/021-worker-rabbitmq.md) |
 
 ## Dados e detecções
 

@@ -11,6 +11,11 @@ dependencies = [
     "pydantic>=2,<3",
 ]
 
+[project.optional-dependencies]
+worker = [
+    "pika>=1.5.1",
+]
+
 [dependency-groups]
 dev = [
     "pre-commit>=4.7.0",
@@ -24,4 +29,5 @@ testpaths = ["tests"]
 addopts = "--import-mode=importlib"
 markers = [
     "real_model: needs a real local model (DETECTION_MODEL_PATH, DETECTION_IMAGE_PATH); skipped without it, runs on CPU, downloads nothing",
+    "real_broker: needs a running RabbitMQ (RABBITMQ_URL) and the worker extra; skipped without it",
 ]

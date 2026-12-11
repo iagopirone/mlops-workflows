@@ -2,6 +2,18 @@
 
 Entradas da mais recente para a mais antiga. Datas absolutas. Formato e regras em [diretrizes OKF](references/okf-guidelines.md#log).
 
+## 2026-12-11
+
+**Worker com RabbitMQ (VISRES-310; ADRs 020 e 021)**
+
+- **Decisões do usuário:** código no pacote `worker/` deste repositório; cliente `pika` como dependência opcional `worker` (instalado: pika 1.5.1); cópia da configuração só gravada no registro; commit do planejamento no PR #19 (`6a389c0`) e nova branch `feature/worker`.
+- **Biblioteca:** `SerializedReference` e `SerializedEvent` (ADR 020); `ExecutionMessage`; `ExecutionRecord`, `ExecutionRepository`, `JsonFileExecutionRepository` e `InMemoryPipelineRepository` em `mlops_workflows/repositories/`; `BloodCellsPipelineBuilder` em `mlops_workflows/pipelines/`; `PipelineNotFoundError` em `domain.py`; esqueleto `PipelineSelector` removido.
+- **Worker:** `ExecutionHandler` (fronteira de novas tentativas no `try_start`), `Outcome`, catálogo local, adaptador pika (filas quorum, `x-delivery-limit: 3`, DLQ, thread por mensagem com `add_callback_threadsafe`), `python -m worker` e `python -m worker.submit`.
+- **Verificação conferida na documentação (agente de pesquisa):** desde o RabbitMQ 4.3 o `basic_nack` não conta para o limite de entregas, por isso o worker usa `basic_reject`; o padrão do pika para trabalho longo é a thread com `add_callback_threadsafe`.
+- **Testes (reais):** suíte principal 596 passed, 3 skipped (antes 535 + 2); o novo pulado é o `real_broker`, sem `RABBITMQ_URL`. Ruff (`check --no-fix` e `format --check`) OK em `mlops_workflows tests scripts examples docs worker`; `okf_lint` OK.
+- **Não verificado:** RabbitMQ real (Docker e RabbitMQ não estão instalados; o sandbox não tem rede). O limite exato de entregas e o dead-letter pelo exchange padrão continuam hipótese.
+- **Problema encontrado:** um script em `scripts/` não importa a biblioteca (o projeto não é instalado no `.venv`); a submissão virou o módulo `worker.submit`.
+
 ## 2026-12-10
 
 **Planejamento de Worker, API e Banco de Dados (sem código)**

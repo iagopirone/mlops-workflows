@@ -322,7 +322,14 @@ Veja o [log](log.md) para o histórico completo.
 
 ## 9. Próxima ação concreta
 
-**Agora (10/12/2026, noite):** Worker (VISRES-310), Banco de Dados (VISRES-306) e API (VISRES-376) planejados no Jira; detalhes no [plano](plans/2026-12-10-plan-worker-api-database.md). Decisão do usuário, seguindo o líder: **começar pelo Worker**, com repositórios locais. O plano de implementação do Worker está em elaboração e precisa de aprovação antes do código; dependências novas (FastAPI, Mongo, RabbitMQ) exigem aprovação.
+**Agora (11/12/2026):** Worker implementado na `feature/worker` (criada a partir da `feature/definicao-execucao` em `6a389c0`), com commit, push e PR empilhado sobre o #19 autorizados em 11/12/2026, e comentário com o link do PR na VISRES-310 (status no Jira não alterado); ADRs 020 e 021 e [worker](references/worker.md). Testes: 596 passed, 3 skipped. Próximos passos, com autorização:
+1. revisão do PR da `feature/worker` (nenhum merge sem autorização);
+2. rodar o teste `real_broker` com um RabbitMQ na máquina do usuário (não instalado; exige sair do sandbox);
+3. depois, a tarefa do Banco de Dados (VISRES-306), implementando as mesmas interfaces com MongoDB.
+
+Os comandos canônicos do `CLAUDE.local.md` não incluem a pasta `worker/` no Ruff; nesta tarefa o Ruff rodou com `worker` acrescentado.
+
+**Antes (10/12/2026, noite):** Worker (VISRES-310), Banco de Dados (VISRES-306) e API (VISRES-376) planejados no Jira; detalhes no [plano](plans/2026-12-10-plan-worker-api-database.md). Decisão do usuário, seguindo o líder: **começar pelo Worker**, com repositórios locais. O plano de implementação do Worker está em elaboração e precisa de aprovação antes do código; dependências novas (FastAPI, Mongo, RabbitMQ) exigem aprovação.
 
 **Agora (10/12/2026):** o usuário revisa os itens 6, 8 e 7, sem commit, na `feature/definicao-execucao`. Pendências, só com autorização:
 1. revisão do PR da `feature/definicao-execucao` (empilhado sobre o da `feature/evento-entrada`);

@@ -2,9 +2,11 @@
 
 from abc import ABC, abstractmethod
 
-from mlops_workflows.event.event import Event
 from mlops_workflows.execution.pipeline_builder import PipelineBuilder
-from mlops_workflows.pipeline.pipeline import Pipeline
+
+
+class PipelineNotFoundError(LookupError):
+    """Signal that no pipeline has the requested identifier."""
 
 
 class PipelineRepository(ABC):
@@ -17,11 +19,8 @@ class PipelineRepository(ABC):
 
     @abstractmethod
     def get_by_id(self, pipeline_id: str) -> PipelineBuilder:
-        """Find a pipeline definition by its identifier."""
-        raise NotImplementedError
+        """Find a pipeline definition by its identifier.
 
-
-class PipelineSelector:
-    def execute(self, event: Event) -> Pipeline:
-        """Find a pipeline, run its workflow, and return the pipeline."""
+        Raises ``PipelineNotFoundError`` when the identifier is unknown.
+        """
         raise NotImplementedError
