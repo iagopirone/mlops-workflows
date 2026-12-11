@@ -15,7 +15,7 @@ evidence_basis: [verified, hypothesis]
 
 # Worker (RabbitMQ)
 
-Decisões em [ADR 021](../adr/021-worker-rabbitmq.md) e [ADR 020](../adr/020-reference-serialization.md). Implementado em 11/12/2026 na `feature/worker` (VISRES-310). **Verificado** com testes sem broker; o comportamento do RabbitMQ real é **hipótese** até o teste `real_broker` rodar.
+Decisões em [ADR 021](../adr/021-worker-rabbitmq.md) e [ADR 020](../adr/020-reference-serialization.md). Implementado em 11/12/2026 na `feature/worker` (VISRES-310). **Verificado** com testes sem broker e, em 11/12/2026, com um RabbitMQ 4.4.1 real em Docker (3 testes `real_broker` aprovados).
 
 ## Fluxo
 
@@ -66,11 +66,13 @@ uv run python -m worker.submit --catalog pipelines.json --data-dir data \
 
 - `data/executions/` guarda os registros; `data/outputs/<shop>/<sensor>/<execution_id>/` as saídas.
 - O RabbitMQ padrão é `amqp://guest:guest@localhost:5672/%2F` (`--amqp-url` muda).
-- Teste com broker real: `RABBITMQ_URL=... uv run python -m pytest -m real_broker`. Exige um RabbitMQ rodando e autorização, porque sai do sandbox.
+- RabbitMQ local: `docker run -d --name rabbitmq --restart unless-stopped -p 5672:5672 -p 15672:15672 rabbitmq:4-management` (painel em http://localhost:15672, `guest`/`guest`).
+- Teste com broker real: `RABBITMQ_URL=amqp://guest:guest@localhost:5672/%2F uv run python -m pytest -m real_broker tests/integration/worker/test_real_broker.py`. Exige o RabbitMQ rodando e autorização, porque sai do sandbox.
 
 ## Limitações
 
 - Idempotência local garantida só para **um worker** por diretório.
 - Execução interrompida no meio fica `running` (pendência).
 - Pipeline de pessoas não implementado (modelo a escolher).
-- O limite exato de entregas (`x-delivery-limit: 3`) e o dead-letter pelo exchange padrão não foram testados com um broker real.
+- `x-delivery-limit: 3` dá **4 entregas no total** (1 + 3 novas tentativas) com `basic_reject`; com `basic_nack` a mensagem não iria para a DLQ (medido no RabbitMQ 4.4.1).
+- O `BlockingConnection` do pika está obsoleto (sai no pika 2.0); migrar para `pika.Connection` é tarefa futura.

@@ -11,12 +11,12 @@ status: draft
 generated:
   by: human:iago.pirone
   at: "2026-12-11T13:19:07-03:00"
-evidence_basis: [approved, verified, hypothesis]
+evidence_basis: [approved, verified]
 ---
 
 # ADR 021 — Worker com RabbitMQ: mensagem, idempotência, novas tentativas e DLQ
 
-- **Status:** Aceito. Aprovado pelo usuário em 10 e 11/12/2026 ([plano](../plans/2026-12-10-plan-worker-api-database.md), VISRES-310). Implementado e testado na branch `feature/worker` **sem um RabbitMQ real**: o comportamento do broker é **hipótese** até o teste `real_broker` rodar.
+- **Status:** Aceito. Aprovado pelo usuário em 10 e 11/12/2026 ([plano](../plans/2026-12-10-plan-worker-api-database.md), VISRES-310). Implementado e testado na branch `feature/worker`; verificado com um RabbitMQ 4.4.1 real em 11/12/2026 (veja a atualização no fim).
 - **Depende de:** [ADR 019](019-pipeline-definition-and-execution.md) (`Execution`, `PipelineBuilder`) e [ADR 020](020-reference-serialization.md) (evento gravado).
 - **Afeta:** [ADR 001](001-workflow-architecture.md) (o `PipelineSelector` sai); [contratos](../references/contracts.md); [worker](../references/worker.md).
 
@@ -61,8 +61,16 @@ evidence_basis: [approved, verified, hypothesis]
 
 - **Idempotência local só para um worker:** o marcador e a atualização do registro não são uma operação única. Com o MongoDB, `try_start` será uma atualização condicional.
 - **Execução interrompida no meio** (worker encerrado, ou falha ao registrar a falha) fica `running`. Pendência registrada; o teste `test_a_failure_that_cannot_be_recorded_stays_running` documenta o caso.
-- **Hipóteses sobre o broker, a confirmar com o `real_broker`:**
-  - se `x-delivery-limit: 3` permite 3 ou 4 entregas no total (a documentação não é explícita);
-  - o dead-letter pelo exchange padrão.
-- **O `BlockingConnection` aparece como obsoleto** na documentação do pika para a versão 2.0; o projeto usa o pika 1.5.1.
+- **O `BlockingConnection` está obsoleto já no pika 1.5.1** (aviso `DeprecationWarning`; sai no pika 2.0). O substituto, `pika.Connection`, roda o laço de E/S numa thread própria e dispensa a thread manual e o `add_callback_threadsafe`. Migração fica como tarefa futura.
 - **Testes:** handler com o pipeline real e detector simulado (`tests/integration/worker/test_execution_handler.py`); repositórios locais; catálogo; adaptador com canal e conexão falsos; `tests/integration/worker/test_real_broker.py` com o marcador `real_broker`, pulado sem `RABBITMQ_URL`.
+
+## Atualização de 11/12/2026: verificado com RabbitMQ real
+
+RabbitMQ **4.4.1** em Docker (`rabbitmq:4-management`), na máquina do usuário. Os 3 testes `real_broker` passaram:
+
+- a mensagem é consumida, o pipeline roda e o registro `succeeded` chega em `execution-results`;
+- **`x-delivery-limit: 3` com `basic_reject(requeue=True)` entrega 4 vezes no total** (a original e 3 novas tentativas) e depois manda para a DLQ;
+- `basic_reject(requeue=False)` manda para a DLQ na primeira entrega;
+- o dead-letter pelo exchange padrão funciona.
+
+Uma sondagem à parte, com filas temporárias, confirmou que **`basic_nack(requeue=True)` não conta para o limite**: a mensagem foi entregue 12 vezes, até o teto do script, sem ir para a DLQ. Isso confirma a escolha do `basic_reject`.

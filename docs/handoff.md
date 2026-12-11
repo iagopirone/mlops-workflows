@@ -324,7 +324,7 @@ Veja o [log](log.md) para o histórico completo.
 
 **Agora (11/12/2026):** Worker implementado na `feature/worker` (criada a partir da `feature/definicao-execucao` em `6a389c0`), com commit, push e PR empilhado sobre o #19 autorizados em 11/12/2026, e comentário com o link do PR na VISRES-310 (status no Jira não alterado); ADRs 020 e 021 e [worker](references/worker.md). Testes: 596 passed, 3 skipped. Próximos passos, com autorização:
 1. revisão do PR da `feature/worker` (nenhum merge sem autorização);
-2. rodar o teste `real_broker` com um RabbitMQ na máquina do usuário (não instalado; exige sair do sandbox);
+2. ~~rodar o teste `real_broker`~~ feito em 11/12/2026: RabbitMQ 4.4.1 em Docker (contêiner `rabbitmq`, reinicia sozinho), 3 testes `real_broker` aprovados e `x-delivery-limit: 3` medido em 4 entregas. Para rodar de novo, é preciso sair do sandbox, com autorização. Migrar do `BlockingConnection` (obsoleto) para `pika.Connection` fica como tarefa futura;
 3. depois, a tarefa do Banco de Dados (VISRES-306), implementando as mesmas interfaces com MongoDB.
 
 Os comandos canônicos do `CLAUDE.local.md` não incluem a pasta `worker/` no Ruff; nesta tarefa o Ruff rodou com `worker` acrescentado.
