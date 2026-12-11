@@ -128,10 +128,10 @@ O formato do `DetectionContent` (`[{"cls", "conf", "box"}]`) foi reutilizado **s
 - **Sem ABC:** só existe uma implementação (YAGNI). Ele é injetado no componente pelo construtor (DI).
 - **Desvio do plano inicial:** o plano previa uma classe `TextDetectionParserConfig`. Ela foi substituída por um parâmetro `coordinate_format` no construtor, validado contra o `Literal` (KISS).
 
-**`TextDetectionParsingComponent(Component)`** recebe `parser: TextDetectionParser` e `output_reference: DetectionReference`.
-- `prepare([ImageReference, TextReference]) -> tuple[ImageContent, TextContent]`, seguindo a convenção de devolver conteúdos.
+**`TextDetectionParsingComponent(Component)`** recebe `parser: TextDetectionParser` e `output_reference: DetectionReference`, validados por `@validate_call` estrito (desde 10/12/2026, [ADR 017](../adr/017-declared-component-contract.md)). Declara `input_types = (ImageReference, TextReference)` e `output_artifacts = (output_reference,)`.
+- `prepare([ImageReference, TextReference]) -> tuple[ImageContent, TextContent]`, com `validate_inputs` (`ValidationError` se não bater), seguindo a convenção de devolver conteúdos.
 - `execute()`:
-  - valida a tupla de conteúdos (senão gera `TypeError`);
+  - valida a tupla de conteúdos (senão gera `ValidationError`);
   - lê `H, W` da imagem;
   - chama `parse`;
   - salva com `DetectionContent(...).dematerialize(...)`;

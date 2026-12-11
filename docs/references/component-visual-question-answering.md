@@ -52,15 +52,15 @@ class VisualQuestionAnswerer(ABC):
 
 ## `VisualQuestionAnsweringComponent`
 
-- **Construtor:** `answerer: VisualQuestionAnswerer`, `output_reference: TextReference`.
+- **Construtor:** `answerer: VisualQuestionAnswerer`, `output_reference: TextReference`, validados por `@validate_call` estrito (desde 10/12/2026, [ADR 017](../adr/017-declared-component-contract.md)). Declara `input_types = (ImageReference, TextReference)` e `output_artifacts = (output_reference,)`.
 - **`prepare(input_artifacts)`:**
-  - exige exatamente `[ImageReference, TextReference]`, nessa ordem; senão gera `ValueError`;
+  - exige exatamente `[ImageReference, TextReference]`, nessa ordem, com `validate_inputs`; senão gera `pydantic.ValidationError`;
   - retorna `tuple[ImageContent, TextContent]`, seguindo a convenção de devolver conteúdos e não `.data`.
 - **`execute(prepared_data)`:**
-  1. exige `(ImageContent, TextContent)`; senão gera `TypeError`;
-  2. recusa prompt vazio ou só com espaços com `ValueError`, **antes** de chamar o modelo, para evitar inferência cara inútil;
+  1. exige `(ImageContent, TextContent)`; senão gera `ValidationError`;
+  2. recusa prompt vazio ou só com espaços com `ValidationError` (subclasse de `ValueError`), **antes** de chamar o modelo, para evitar inferência cara inútil;
   3. entrega ao answerer **uma cópia** dos pixels, garantindo que nem um modelo descuidado altere a imagem carregada;
-  4. exige que a resposta seja `str`; senão gera `TypeError`;
+  4. exige que a resposta seja `str` estrita; senão gera `ValidationError`;
   5. `TextContent(data=answer).dematerialize(output_reference)` e retorna `[output_reference]`.
   - Exceções do answerer são repassadas, e **nenhum arquivo de saída é criado**.
 

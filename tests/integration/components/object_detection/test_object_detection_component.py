@@ -57,7 +57,7 @@ def test_object_detection_component_with_real_model(tmp_path):
 
     assert len(restored.data) > 0
 
-    height, width = prepared_data.shape[:2]
+    height, width = prepared_data.data.shape[:2]
 
     for detection in restored.data:
         assert detection.cls in detector.class_names

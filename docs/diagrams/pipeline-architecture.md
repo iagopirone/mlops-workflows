@@ -46,8 +46,9 @@ classDiagram
     class Pipeline {
         <<BaseModel strict frozen>>
         pipeline_id: str
+        inputs: tuple[InstanceOf[ArtifactReference], ...]
         steps: tuple[InstanceOf[Step], ...]
-        valida nomes únicos, dependências e ciclos
+        valida nomes únicos, dependências, ciclos e fluxo de dados
     }
     class Step {
         <<BaseModel strict frozen>>
@@ -55,11 +56,14 @@ classDiagram
         component: Component
         depends_on: tuple[str, ...]
         input_artifacts: tuple[InstanceOf[ArtifactReference], ...]
-        output_artifacts: tuple[InstanceOf[ArtifactReference], ...]
+        output_artifacts() lido do componente
         execute() list[ArtifactReference]
     }
     class Component {
         <<interface>>
+        input_types: tuple[type, ...]
+        output_artifacts: tuple[ArtifactReference, ...]
+        validate_inputs(input_artifacts) tuple
         prepare(input_artifacts) object
         execute(prepared_data) list[ArtifactReference]
     }
@@ -67,6 +71,20 @@ classDiagram
         <<validate_call strict>>
         run(pipeline) None
         _ready_steps(steps, started, completed) list[Step]
+    }
+    class Execution {
+        <<BaseModel strict frozen>>
+        execution_id: str
+        event: Event
+        output_dir: str
+        start(event, output_root)$ Execution
+    }
+    class PipelineBuilder {
+        <<abstract>>
+        pipeline_id: str
+        fixed_inputs: tuple
+        create_steps(execution) tuple[Step, ...]
+        build(execution) Pipeline
     }
     class StepExecutionError {
         <<RuntimeError>>
@@ -77,17 +95,21 @@ classDiagram
     WorkflowRunner ..> Pipeline : lê as etapas
     WorkflowRunner ..> Step : execute()
     WorkflowRunner ..> StepExecutionError : levanta na 1ª falha
+    PipelineBuilder ..> Execution : lê event e output_dir
+    PipelineBuilder ..> Pipeline : build() por execução
 ```
 
 | Elemento | Responsabilidade | Situação |
 |---|---|---|
-| `Pipeline` | Guarda as etapas e valida a estrutura na criação: identificador, pelo menos uma etapa, tipos, nomes únicos, dependências existentes, sem ciclos | Verificado |
-| `Step` | Uso de um componente, com dependências por nome e artefatos. `execute()` chama `prepare()` e `execute()` do componente e confere as saídas contra `output_artifacts` | Verificado |
-| `Component` | Materializa no `prepare()` e desmaterializa no `execute()`; contrato inalterado | Verificado |
+| `Pipeline` | Guarda as entradas externas e as etapas e valida na criação a estrutura (identificador, pelo menos uma etapa, tipos, nomes únicos, dependências existentes, sem ciclos) e o fluxo de dados (entrada declarada ou saída de ancestral, sem dois produtores no mesmo `location`, sem gravar sobre entrada; [ADR 018](../adr/018-data-flow-validated-on-construction.md)) | Verificado |
+| `Step` | Uso de um componente, com dependências por nome e entradas conferidas na criação. As saídas vêm do componente. `execute()` chama `prepare()` e `execute()` do componente e confere o retorno contra a declaração | Verificado |
+| `Component` | Declara `input_types` e `output_artifacts`; materializa no `prepare()` e desmaterializa no `execute()`; assinaturas inalteradas ([ADR 017](../adr/017-declared-component-contract.md)) | Verificado |
+| `Execution` | Uma execução: id, evento e diretório exclusivo `<raiz>/<shop>/<sensor>/<execution_id>` ([ADR 019](../adr/019-pipeline-definition-and-execution.md)) | Verificado |
+| `PipelineBuilder` | Definição reutilizável; monta o `Pipeline` de cada execução com o `sensor_data` do evento como entrada | Verificado (só com builders de teste) |
 | `WorkflowRunner` | Seleciona as etapas não iniciadas com dependências concluídas, na ordem de declaração; executa uma por vez; para na primeira falha; confere que **todas** as etapas concluíram | Verificado |
 | `StepExecutionError` | Nomeia a etapa que falhou; a exceção original fica em `__cause__` | Verificado |
 
-Não existem mais `StepSelector`, `InvalidExecutionStateError` nem `ComponentExecutor`. O `PipelineSelector` continua esqueleto em `domain.py`, fora do runner; o `Event` está em `mlops_workflows/event/` desde 07/12/2026, validado e sem uso ([evento de entrada](../references/event.md)).
+Não existem mais `StepSelector`, `InvalidExecutionStateError` nem `ComponentExecutor`. O `PipelineSelector` continua esqueleto em `domain.py`, fora do runner. O `Event` está em `mlops_workflows/event/` desde 07/12/2026 ([evento de entrada](../references/event.md)) e, desde 10/12/2026, chega à primeira etapa pelo `PipelineBuilder` ([definição e execução](../references/execution.md)).
 
 ## Execução do exemplo
 

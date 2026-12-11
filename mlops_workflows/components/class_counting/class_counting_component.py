@@ -1,6 +1,9 @@
 """Count detections by class."""
 
 from collections import Counter
+from typing import Annotated
+
+from pydantic import AfterValidator, ConfigDict, InstanceOf, TypeAdapter, validate_call
 
 from mlops_workflows.artifacts.class_count.class_count import ClassCount
 from mlops_workflows.artifacts.class_count.class_count_content import (
@@ -15,6 +18,18 @@ from mlops_workflows.artifacts.detection.detection_reference import DetectionRef
 from mlops_workflows.artifacts.interface import ArtifactReference
 from mlops_workflows.components.interface import Component
 
+_PREPARED = TypeAdapter(InstanceOf[DetectionContent])
+
+
+def _reject_duplicates(classes: list[str]) -> list[str]:
+    """Reject a domain that lists a class more than once."""
+    if len(set(classes)) != len(classes):
+        raise ValueError("The configured classes must be unique.")
+    return classes
+
+
+UniqueClasses = Annotated[list[str], AfterValidator(_reject_duplicates)]
+
 
 class ClassCountingComponent(Component):
     """Count the received detections grouped by their ``cls`` field.
@@ -23,47 +38,48 @@ class ClassCountingComponent(Component):
     A list counts only those classes, in the configured order, listing absent
     ones with zero and recording the other detected classes as excluded; an
     empty list counts nothing. Detections are counted as received: no
-    confidence filter and no change to class names.
+    confidence filter and no change to class names. Pydantic validates the
+    constructor arguments (a strict list of unique names, or ``None``), the
+    inputs and the prepared data.
     """
 
+    @validate_call(config=ConfigDict(strict=True))
     def __init__(
         self,
-        classes: list[str] | None,
-        output_reference: ClassCountReference,
+        classes: UniqueClasses | None,
+        output_reference: InstanceOf[ClassCountReference],
     ):
-        if classes is not None:
-            if not isinstance(classes, list) or not all(
-                isinstance(name, str) for name in classes
-            ):
-                raise TypeError("Expected None or a list of class names.")
-            if len(set(classes)) != len(classes):
-                raise ValueError("The configured classes must be unique.")
-            classes = list(classes)
-
-        self.classes = classes
+        # Pydantic already returns a new list; the copy keeps that explicit.
+        self.classes = None if classes is None else list(classes)
         self.output_reference = output_reference
+
+    @property
+    def input_types(self) -> tuple[type[ArtifactReference], ...]:
+        """Expect a single detection artifact."""
+        return (DetectionReference,)
+
+    @property
+    def output_artifacts(self) -> tuple[ArtifactReference, ...]:
+        """Write the counts to the output reference."""
+        return (self.output_reference,)
 
     def prepare(
         self,
         input_artifacts: list[ArtifactReference],
     ) -> DetectionContent:
         """Load the detection artifact."""
-        if len(input_artifacts) != 1 or not isinstance(
-            input_artifacts[0], DetectionReference
-        ):
-            raise ValueError("Expected exactly one DetectionReference.")
+        (detection_reference,) = self.validate_inputs(input_artifacts)
 
-        return input_artifacts[0].materialize()
+        return detection_reference.materialize()
 
     def execute(
         self,
         prepared_data: object,
     ) -> list[ArtifactReference]:
         """Count the detections and save the counts."""
-        if not isinstance(prepared_data, DetectionContent):
-            raise TypeError("Expected a DetectionContent.")
+        detection_content = _PREPARED.validate_python(prepared_data)
 
-        class_count = self._count(prepared_data.data)
+        class_count = self._count(detection_content.data)
 
         ClassCountContent(data=class_count).dematerialize(self.output_reference)
 

@@ -28,7 +28,7 @@ O `Event` é o pedido de processamento: diz **qual pipeline** rodar, **qual dado
 - não seleciona pipeline nem consulta repositório;
 - não executa nada.
 
-Essas responsabilidades ficam no `PipelineSelector` (VISRES-310) e no `PipelineRepository` (VISRES-306), que continuam esqueleto e interface em `mlops_workflows/domain.py`. Nada no código ainda cria nem consome um `Event`: o `WorkflowRunner.run(pipeline)` não o recebe ([WorkflowRunner](workflow-runner.md)).
+Essas responsabilidades ficam no `PipelineSelector` (VISRES-310) e no `PipelineRepository` (VISRES-306), que continuam esqueleto e interface em `mlops_workflows/domain.py`. Desde 10/12/2026, o `Event` é consumido por `Execution.start` (diretório da execução) e pelo `PipelineBuilder.build`, que põe o `sensor_data` como entrada do pipeline ([definição e execução](execution.md), [ADR 019](../adr/019-pipeline-definition-and-execution.md)). O `WorkflowRunner.run(pipeline)` continua sem recebê-lo ([WorkflowRunner](workflow-runner.md)).
 
 ## Arquivos
 
@@ -66,7 +66,8 @@ Verificado em 07/12/2026: com o tipo `ArtifactReference` puro, o modo estrito ai
 
 - se o `pipeline_id` existe (papel do `PipelineRepository`);
 - se o `sensor_data` aponta para um arquivo existente ou legível (só a materialização descobre);
-- se o tipo de `sensor_data` combina com a entrada do pipeline;
+- se o tipo de `sensor_data` combina com a entrada do pipeline (conferido depois, na montagem pelo `PipelineBuilder`);
+- se `shop_id` e `sensor_id` servem como nome de diretório (conferido só em `Execution.start`);
 - imutabilidade: o `Event` **não** é `frozen` (não fazia parte da tarefa).
 
 ## Testes
@@ -87,4 +88,4 @@ Comando e resultados: [testes automatizados](test-suite.md) e [log](../log.md#20
 
 ## Pendências
 
-- Ligar o `Event.sensor_data` às entradas da primeira etapa continua em aberto ([riscos e perguntas](risks-and-open-questions.md), pergunta 3); não fazia parte da VISRES-303.
+- Ligar o `Event.sensor_data` às entradas da primeira etapa: **resolvido em 10/12/2026** pelo `PipelineBuilder` ([ADR 019](../adr/019-pipeline-definition-and-execution.md)). O teste de integração `tests/integration/workflow_runner/test_execution_flow.py` cobre `Event` → `Execution` → builder → `WorkflowRunner`; o caminho por `PipelineRepository`/`PipelineSelector` continua pendente.

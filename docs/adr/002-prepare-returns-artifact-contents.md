@@ -35,3 +35,7 @@ O contrato `Component.prepare(list[ArtifactReference]) -> object` não define o 
 - O `ObjectDetectionComponent` **continua divergente**; mudá-lo exige aprovação. Registrado em [mecanismos transitórios](../references/transitional-mechanisms.md).
 - Documento vivo: [contratos](../references/contracts.md#convenção-aprovada-prepare-devolve-conteúdos), invariante I2 em [invariantes](../references/invariants.md).
 - Origem no histórico: [log](../log.md), 17/11/2026, "Implementação: refatoração do `DetectionVisualizationComponent`".
+
+## Atualização de 10/12/2026 (ADR 017)
+
+O `ObjectDetectionComponent` deixou de ser exceção: o `prepare()` devolve `ImageContent`, e a convenção vale para todos os componentes. Veja o [ADR 017](017-declared-component-contract.md).

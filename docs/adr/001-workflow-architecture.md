@@ -478,3 +478,7 @@ O texto original acima, incluindo os diagramas e as notas anteriores, continua s
 - **`WorkflowRunner` implementado** em `mlops_workflows/workflow_runner/`, com `run(pipeline)`: execução sequencial, parada na primeira falha (`StepExecutionError`) e conferência explícita de conclusão.
 - **Diferenças em relação aos diagramas originais:** o runner não recebe o `Event` nem chama o `PipelineSelector`, que continua esqueleto; não há `ComponentExecutor` na sequência; o andamento (`started_steps`, `completed_steps`) é local ao runner.
 - **Continuam em aberto:** `Event` e `PipelineSelector`, a execução distribuída e concorrente (a coordenação remota da seção 4) e a passagem de artefatos entre etapas.
+
+## Nota de 10/12/2026: definição × execução (ADR 019)
+
+O `PipelineRepository.get_by_id()` passou a devolver um `PipelineBuilder`, ou seja, a definição reutilizável, e não mais um `Pipeline`. Cada `Execution` tem diretório próprio, e o builder monta o `Pipeline` dela com o `sensor_data` do `Event` como entrada. Veja o [ADR 019](019-pipeline-definition-and-execution.md). O `PipelineSelector` continua como esqueleto.

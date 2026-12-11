@@ -49,24 +49,25 @@ def build_example_pipeline() -> Pipeline:
         step_name="detect",
         component=ObjectDetectionComponent(FakeDetector(), detections),
         input_artifacts=(image,),
-        output_artifacts=(detections,),
     )
     visualize = Step(
         step_name="visualize",
         component=DetectionVisualizationComponent(annotated),
         depends_on=("detect",),
         input_artifacts=(image, detections),
-        output_artifacts=(annotated,),
     )
     count = Step(
         step_name="count",
         component=ClassCountingComponent(["RBC", "WBC", "Platelets"], counts),
         depends_on=("detect",),
         input_artifacts=(detections,),
-        output_artifacts=(counts,),
     )
 
-    return Pipeline(pipeline_id="blood-cells", steps=(detect, visualize, count))
+    return Pipeline(
+        pipeline_id="blood-cells",
+        inputs=(image,),
+        steps=(detect, visualize, count),
+    )
 
 
 def test_example_pipeline_is_valid():
@@ -93,3 +94,4 @@ def test_visualization_and_counting_are_independent_terminal_steps():
     assert steps["visualize"].depends_on == ("detect",)
     assert steps["count"].depends_on == ("detect",)
     assert steps["detect"].output_artifacts[0] in steps["count"].input_artifacts
+    assert pipeline.inputs == (steps["detect"].input_artifacts[0],)

@@ -31,13 +31,15 @@ def test_reference_rejects_an_empty_name():
         ImageReference(name="", location="input.png")
 
 
-def test_reference_validates_location_assignment():
-    """Reject a blank location assigned after construction."""
+@pytest.mark.parametrize("value", ["   ", "other.png"])
+def test_reference_is_immutable(value):
+    """Refuse any assignment after construction, valid or not."""
     reference = ImageReference(name="image", location="input.png")
 
-    with pytest.raises(ValidationError):
-        reference.location = "   "
+    with pytest.raises(ValidationError) as error:
+        reference.location = value
 
+    assert error.value.errors()[0]["type"] == "frozen_instance"
     assert reference.location == "input.png"
 
 

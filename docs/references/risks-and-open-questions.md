@@ -38,14 +38,14 @@ sources:
 | Modelo ONNX com formato diferente | Pós-processamento YOLO errado | Validar as dimensões de entrada e saída (já implementado) |
 | Código novo que formate `Detection.conf` sem checar `None` | `TypeError` | Visualizador já ajustado e testado; `examples/demo_detection.py` só recebe saídas do YOLO (sempre numéricas) |
 | Escolher a convenção de coordenadas errada no parser | Caixas deslocadas, mas estruturalmente válidas | Convenção explícita no construtor; confirmar com inferência real |
-| Refatorar o `prepare()` do `ObjectDetectionComponent` | Quebra testes e demo que usam `np.ndarray` | Só com aprovação; ajustar testes e demo junto |
 | Contexto da conversa perdido | Retrabalho e decisões esquecidas | `handoff.md`, `log.md`, `status.md` e `CLAUDE.md` atualizados a cada etapa |
 | Diagramas do ADR desatualizados | Divergência entre o desenho e o código | Atualizar ao estabilizar a integração |
 
 ## Decisões tomadas
 
 - `Component` mantém `object` nas anotações, com validação em tempo de execução; não foi criado um `TypeVar`.
-- `prepare()` devolve conteúdos: aplicado no visualizador e no VQA. Nos outros componentes, só com aprovação.
+- `prepare()` devolve conteúdos em todos os componentes (o `ObjectDetectionComponent` foi alinhado em 10/12/2026, [ADR 017](../adr/017-declared-component-contract.md)).
+- Componentes declaram `input_types` e `output_artifacts` e validam com Pydantic, sem `isinstance` ([ADR 017](../adr/017-declared-component-contract.md), 10/12/2026).
 - `Detection` continua em `detection.py`, por enquanto.
 - O VQA é experimental, e a resposta textual é salva como `TextReference`.
 - Nada de inventar coordenadas, classes ou confiança.
@@ -59,18 +59,20 @@ sources:
 - Multi-imagem (ponto forte do MIRAGE): é necessário para o caso de uso?
 - Onde conseguir anotações verdadeiras para medir a localização?
 
-### Orquestração (registradas em 02/12/2026, sem decisão)
+### Orquestração (registradas em 02/12/2026; 1–3 respondidas em 10/12/2026)
 
-Identificadas ao montar a [visão geral da arquitetura](../diagrams/architecture-overview.md#decisões-pendentes-para-o-time). Ficam para discussão com o time; nenhuma solução foi implementada e não há ADR.
+Identificadas ao montar a [visão geral da arquitetura](../diagrams/architecture-overview.md#decisões-pendentes-para-o-time). As perguntas 1–3 foram respondidas em 10/12/2026 pelos ADRs 018 e 019; as 4 e 5 continuam para discussão com o time.
 
 1. **Quem define o destino das saídas?** O componente recebe `output_reference` no construtor, e o `Step` também declara `output_artifacts`. Relacionada à VISRES-304 (quem guarda as saídas de cada execução).
    - **Atualização de 04/12/2026 ([ADR 016](../adr/016-step-execution-and-workflow-runner.md)):** `Step.execute()` passou a conferir se coincidem (tipo, `name`, `location`, ordem e quantidade). A fonte dupla continua, e a conferência tem limitações verificadas:
      - só acontece **depois** de o componente gravar;
      - só detecta divergências entre instâncias **diferentes**: uma referência compartilhada e alterada depois da montagem muda os dois lados e passa.
-   - A pergunta continua aberta para a fonte única (alternativas B–E do [plano do experimento](../plans/2026-12-04-plan-step-execution-experiment.md)).
+   - **Respondida em 10/12/2026 ([ADR 018](../adr/018-data-flow-validated-on-construction.md)):** o componente é a fonte única (alternativa C); `Step.output_artifacts` lê `component.output_artifacts`, e as referências ficaram imutáveis.
 2. **Como os artefatos passam de uma etapa para a outra?** Hoje só porque as etapas compartilham as mesmas instâncias de referência (o mesmo caminho em disco). O `Pipeline` não confere se as entradas de uma etapa são saídas de outra.
+   - **Respondida em 10/12/2026 ([ADR 018](../adr/018-data-flow-validated-on-construction.md)):** o `Pipeline` declara `inputs` e, na criação, exige que toda entrada de etapa seja uma entrada declarada ou a saída de uma etapa ancestral (comparação por `location`); recusa dois produtores no mesmo destino e gravação sobre uma entrada.
 3. **Como o `Event.sensor_data` chega à primeira etapa?** O `Step` é imutável e compartilhado entre execuções, com caminhos fixos; cada evento traz uma entrada diferente. Relacionada às VISRES-303 e 309.
+   - **Respondida em 10/12/2026 ([ADR 019](../adr/019-pipeline-definition-and-execution.md)):** o `PipelineBuilder` monta um `Pipeline` por execução, com o `sensor_data` como entrada, e cada `Execution` grava em `<raiz>/<shop>/<sensor>/<execution_id>`. `PipelineRepository` e `PipelineSelector` continuam sem implementação.
 4. **Execução distribuída:** o `StepSelector` comparava as etapas por identidade (`is`) com as do pipeline ([ADR 013](../adr/013-step-selection.md)), o que impedia reconstruir o andamento em outro processo ou máquina sem a mesma instância do pipeline.
    - **Atualização de 04/12/2026 ([ADR 016](../adr/016-step-execution-and-workflow-runner.md)):** o `StepSelector` foi removido, e a identidade deixou de existir. O `WorkflowRunner` guarda o andamento por nome, em memória, dentro de uma única chamada, e executa em sequência.
-   - **Continua aberta:** execução distribuída e concorrente, andamento persistido ou trocado por mensagens, e várias execuções simultâneas do mesmo pipeline (caminhos fixos, pergunta 3). Nenhuma foi resolvida.
+   - **Continua aberta:** execução distribuída e concorrente, andamento persistido ou trocado por mensagens, e várias execuções simultâneas do mesmo pipeline. Nenhuma foi resolvida, mas desde 10/12/2026 execuções diferentes já não compartilham arquivos ([ADR 019](../adr/019-pipeline-definition-and-execution.md)).
 5. **Falha parcial (registrada em 04/12/2026, ADR 016):** o runner para na primeira falha e não desfaz nada; as saídas das etapas concluídas ficam no disco. Não há *rollback*, nova tentativa nem continuação de ramos independentes.

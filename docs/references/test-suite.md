@@ -36,6 +36,28 @@ sources:
 - **`tests/unit/scripts/`** (18/11/2026): testes do validador `scripts/okf_lint.py`. Um deles (`test_real_docs_bundle_is_valid`) valida o `docs/` real, então **uma documentação quebrada (link, índice ou frontmatter) faz a suíte falhar**.
 - **Regra:** nunca carregar o MIRAGE em testes automatizados. Um teste real futuro deverá ser pulado quando não estiver configurado, como o do ONNX.
 
+## Resultados verificados em 10/12/2026 (itens 6, 8 e 7: ADRs 017–019)
+
+Branch `feature/definicao-execucao`, sem commit. Comandos canônicos do ambiente local (`UV_NO_CACHE=1 uv run --offline --no-sync …`).
+
+| Etapa | Suíte principal | Experimentos |
+|---|---|---|
+| Antes das mudanças | 476 passed, 2 skipped | 332 passed, 1 skipped |
+| Item 6 (componentes com Pydantic, [ADR 017](../adr/017-declared-component-contract.md)) | 488 passed, 2 skipped | 332 passed, 1 skipped |
+| Item 8 (fluxo de dados, [ADR 018](../adr/018-data-flow-validated-on-construction.md)) | 510 passed, 2 skipped | 332 passed, 1 skipped |
+| Item 7 (definição × execução, [ADR 019](../adr/019-pipeline-definition-and-execution.md)) | **535 passed, 2 skipped** (os dois `real_model`) | **332 passed, 1 skipped** |
+
+- **Novos:** `tests/unit/components/test_component_interface.py` (10), `tests/unit/pipeline/test_pipeline_data_flow.py` (14), `tests/unit/execution/` (22: `test_execution.py` 15, `test_pipeline_builder.py` 7) e `tests/integration/workflow_runner/test_execution_flow.py` (3).
+- **Ajustados:**
+  - `TypeError` virou `ValidationError` nos testes dos componentes;
+  - `Step(...)` sem `output_artifacts`;
+  - `Pipeline(...)` com `inputs`;
+  - os componentes simulados dos `conftest` declaram entradas e saídas;
+  - `test_artifact_passing.py` testa a recusa na montagem, e não mais as limitações de 04/12/2026;
+  - `test_image_reference.py` testa a referência imutável.
+- Ruff (`check --no-fix` e `format --check`) sem problemas em `mlops_workflows tests scripts examples docs` e em `experiments`.
+- **Teste com o YOLO real** (`-m real_model`, `best.onnx` e `BloodImage_00236.jpg`, com autorização do usuário em 10/12/2026): **2 passed, 535 deselected**.
+
 ## Resultados verificados em 07/12/2026 (VISRES-303: `Event`)
 
 Executado na `test/integracao-workflow` (a partir de `a1571fd`, antes do commit) e versionado na `feature/evento-entrada`. Comandos canônicos do ambiente local (`UV_NO_CACHE=1 uv run --offline --no-sync …`).
@@ -268,7 +290,7 @@ A contagem por arquivo está em [status](status.md#resultados-de-testes-por-arqu
   - prompt vazio, resposta que não é texto e falha de inferência não geram saída;
   - integração com arquivos reais.
 
-- **Pipeline:** cada inconsistência da VISRES-305 (IDs duplicados ou vazios, dependência externa, ciclo, autodependência, dependência repetida, nenhuma etapa), coleções mutáveis recusadas, imutabilidade e pipeline de exemplo aceito. Desde 01/12/2026, os erros são `ValidationError`, conferidos por `loc` e `type`, e há testes de `dict` no lugar de instâncias. Também desde 01/12/2026 não há finalização (ADR 015), e os testes cobrem várias etapas terminais e declaração fora da ordem topológica. Detalhes em [pipeline](pipeline.md#testes-verificados-em-01122026).
+- **Pipeline:** cada inconsistência da VISRES-305 (IDs duplicados ou vazios, dependência externa, ciclo, autodependência, dependência repetida, nenhuma etapa), coleções mutáveis recusadas, imutabilidade e pipeline de exemplo aceito. Desde 01/12/2026, os erros são `ValidationError`, conferidos por `loc` e `type`, e há testes de `dict` no lugar de instâncias. Também desde 01/12/2026 não há finalização (ADR 015), e os testes cobrem várias etapas terminais e declaração fora da ordem topológica. Detalhes em [pipeline](pipeline.md#testes-verificados-em-10122026).
 
 - **Execução das etapas (04/12/2026, ADR 016):** `Step.execute()` (ordem das entradas, conferência das saídas por tipo, nome, localização, quantidade e ordem, e as limitações dessa conferência) e `WorkflowRunner` (seleção por dependências e ordem de declaração, parada na primeira falha, conclusão conferida, reuso). A integração compara o runner com o encadeamento manual dos mesmos componentes. Detalhes em [WorkflowRunner](workflow-runner.md).
 

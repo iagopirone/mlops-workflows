@@ -34,7 +34,7 @@ class ArtifactReference(BaseModel, ABC):
     def materialize(self) -> ArtifactContent: ...
 ```
 
-- Configuração Pydantic: `strict=True`, `extra="forbid"` e `validate_assignment=True`.
+- Configuração Pydantic: `strict=True`, `extra="forbid"` e `frozen=True` (imutável desde 10/12/2026, [ADR 018](../adr/018-data-flow-validated-on-construction.md)). Uma atribuição levanta `ValidationError` (`frozen_instance`); para outro destino, crie uma referência nova.
 - `location` não pode ser só espaços.
 
 ## `ArtifactContent` (`mlops_workflows/artifacts/content.py`)
@@ -50,6 +50,18 @@ class ArtifactReference(BaseModel, ABC):
 
 ```python
 class Component(ABC):
+    @property
+    @abstractmethod
+    def input_types(self) -> tuple[type[ArtifactReference], ...]: ...
+
+    @property
+    @abstractmethod
+    def output_artifacts(self) -> tuple[ArtifactReference, ...]: ...
+
+    def validate_inputs(
+        self, input_artifacts: Sequence[ArtifactReference]
+    ) -> tuple[ArtifactReference, ...]: ...
+
     @abstractmethod
     def prepare(self, input_artifacts: list[ArtifactReference]) -> object: ...
 
@@ -57,9 +69,14 @@ class Component(ABC):
     def execute(self, prepared_data: object) -> list[ArtifactReference]: ...
 ```
 
-- `prepare()` valida as referências (quantidade, ordem e tipo) e as materializa.
-- `execute()` valida o que recebeu, processa, salva as saídas e devolve as referências.
-- A anotação `object` foi mantida. Os componentes concretos especializam o retorno de `prepare()` e validam a entrada de `execute()` em tempo de execução. Não foi criado um `Component` genérico com `TypeVar`.
+- **Contrato declarado** (desde 10/12/2026, [ADR 017](../adr/017-declared-component-contract.md)):
+  - `input_types` diz os tipos de entrada, na ordem;
+  - `output_artifacts` diz as referências que o componente grava (hoje, `(self.output_reference,)`). É a **fonte única** das saídas da etapa;
+  - `validate_inputs` confere quantidade, ordem e tipo com um `TypeAdapter` montado a partir de `input_types` e levanta `pydantic.ValidationError`. Uma lista ou uma tupla são aceitas.
+- `prepare()` valida as referências com `validate_inputs` e as materializa.
+- `execute()` valida o que recebeu com um `TypeAdapter`, processa, salva as saídas e devolve as referências.
+- Os construtores usam `@validate_call(config=ConfigDict(strict=True))` com `InstanceOf[...]`. Tipo errado levanta `ValidationError`, que é subclasse de `ValueError`.
+- A anotação `object` foi mantida. Não foi criado um `Component` genérico com `TypeVar`.
 
 ## Convenção aprovada: `prepare()` devolve conteúdos
 
@@ -70,7 +87,8 @@ class Component(ABC):
 | `DetectionVisualizationComponent` | `tuple[ImageContent, DetectionContent]` | Aplicado em 17/11/2026 |
 | `VisualQuestionAnsweringComponent` | `tuple[ImageContent, TextContent]` | Nasceu assim (17/11/2026) |
 | `TextDetectionParsingComponent` | `tuple[ImageContent, TextContent]` | Nasceu assim (17/11/2026) |
-| `ObjectDetectionComponent` | `np.ndarray` | **Divergente.** Não alterado por decisão do usuário (não refatorar outros componentes automaticamente) |
+| `ObjectDetectionComponent` | `ImageContent` | Aplicado em 10/12/2026 ([ADR 017](../adr/017-declared-component-contract.md)); antes devolvia `np.ndarray` |
+| `ClassCountingComponent` | `DetectionContent` | Nasceu assim (03/12/2026) |
 
 ## `Step` e `Pipeline` (`mlops_workflows/pipeline/`)
 
@@ -80,22 +98,30 @@ class Step(BaseModel):  # strict, extra="forbid", frozen
     component: Component
     depends_on: tuple[str, ...] = ()
     input_artifacts: tuple[InstanceOf[ArtifactReference], ...] = ()
-    output_artifacts: tuple[InstanceOf[ArtifactReference], ...] = ()
+
+    @property
+    def output_artifacts(self) -> tuple[ArtifactReference, ...]: ...
 
     def execute(self) -> list[ArtifactReference]: ...
 
 
 class Pipeline(BaseModel):  # strict, extra="forbid", frozen
     pipeline_id: str
+    inputs: tuple[InstanceOf[ArtifactReference], ...] = ()
     steps: tuple[InstanceOf[Step], ...]
 ```
+
+- **Fluxo de dados validado na criação** ([ADR 018](../adr/018-data-flow-validated-on-construction.md)):
+  - `Step.output_artifacts` lê `component.output_artifacts`;
+  - `input_artifacts` é conferido com `component.validate_inputs`;
+  - o `Pipeline` exige que toda entrada de etapa seja uma entrada declarada em `inputs` ou a saída de uma etapa ancestral, e recusa dois produtores no mesmo `location` e gravação sobre uma entrada.
 
 - Erros de tipo e de estrutura levantam `pydantic.ValidationError` ([ADR 014](../adr/014-pydantic-pipeline-layer.md)).
 - `InstanceOf` aceita só instâncias e as guarda sem cópia.
 - Não existe `finalization` nem `all_steps`. Todas as etapas estão em `steps`, e pode haver várias etapas terminais ([ADR 015](../adr/015-terminal-steps-without-finalization.md)).
 - **`Step.execute()`** ([ADR 016](../adr/016-step-execution-and-workflow-runner.md)):
   - chama `component.execute(component.prepare(list(input_artifacts)))`, com as entradas na ordem de declaração;
-  - confere as referências devolvidas contra `output_artifacts` (mesmo tipo, `name` e `location`, na mesma ordem e quantidade) e levanta `ValueError` se divergirem;
+  - confere as referências devolvidas contra `output_artifacts`, isto é, contra a declaração do próprio componente (mesmo tipo, `name` e `location`, na mesma ordem e quantidade), e levanta `ValueError` se divergirem;
   - não altera o `Step` e propaga as exceções do componente sem embrulhar.
 - A conclusão do workflow não é decidida aqui, e sim no `WorkflowRunner`.
 - Regras e testes em [pipeline e etapas](pipeline.md).
@@ -117,8 +143,34 @@ class StepExecutionError(RuntimeError):
 - A primeira falha vira `StepExecutionError(step_name)`, com a exceção original em `__cause__`, e nenhuma etapa nova é iniciada.
 - Ao final, confere que **todas** as etapas foram concluídas; senão, `RuntimeError` com as que faltam.
 - Argumento que não é `Pipeline` levanta `pydantic.ValidationError` (`loc` `(1,)`).
-- Não recebe `Event` nem usa o `PipelineSelector`.
+- Não recebe `Event` nem usa o `PipelineSelector`. O `Event` chega à primeira etapa pelo `PipelineBuilder` (abaixo).
 - Substitui o `StepSelector` e o `ComponentExecutor`, removidos. Detalhes em [WorkflowRunner e execução das etapas](workflow-runner.md) e no [ADR 016](../adr/016-step-execution-and-workflow-runner.md).
+
+## `Execution` e `PipelineBuilder` (`mlops_workflows/execution/`)
+
+```python
+class Execution(BaseModel):  # strict, extra="forbid", frozen
+    execution_id: str  # um único nome de diretório
+    event: Event
+    output_dir: str
+
+    @classmethod
+    def start(cls, event, output_root: Path, execution_id=None) -> Execution: ...
+
+
+class PipelineBuilder(ABC):
+    pipeline_id: str  # abstrato
+    fixed_inputs: tuple[ArtifactReference, ...]  # padrão ()
+
+    @abstractmethod
+    def create_steps(self, execution: Execution) -> tuple[Step, ...]: ...
+
+    def build(self, execution: Execution) -> Pipeline: ...
+```
+
+- `Execution.start` cria `<output_root>/<shop_id>/<sensor_id>/<execution_id>`. Levanta `FileExistsError` se o diretório já existir e `ValidationError` se algum id não for um nome de diretório simples.
+- `build` recusa um evento de outro pipeline (`ValueError`) e monta o `Pipeline` com `inputs=(event.sensor_data, *fixed_inputs)`.
+- `PipelineRepository.get_by_id()` (`domain.py`) devolve um `PipelineBuilder`. Detalhes em [definição e execução](execution.md) e no [ADR 019](../adr/019-pipeline-definition-and-execution.md).
 
 ## Interfaces de modelo (injetadas pelo construtor)
 
