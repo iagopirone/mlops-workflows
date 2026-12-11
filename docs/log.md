@@ -4,6 +4,14 @@ Entradas da mais recente para a mais antiga. Datas absolutas. Formato e regras e
 
 ## 2026-12-10
 
+**Planejamento de Worker, API e Banco de Dados (sem código)**
+
+- **Contexto:** a biblioteca será usada por um worker com RabbitMQ; a API será feita com FastAPI e o banco com MongoDB, com CRUD. O banco começa com os pipelines de detecção de células e de pessoas (modelo a pesquisar).
+- **Jira:** a VISRES-306 virou "Banco de Dados", a VISRES-310 virou "Worker" e foi criada a VISRES-376 "API", no formato de painéis das tarefas antigas e com descrições resumidas a pedido do usuário. Status não alterados.
+- **Decisões aprovadas** (avaliação de requisitos sugeridos pelo ChatGPT, com ajustes): desativação por `active`; cópia da configuração em cada execução no lugar de versionamento; cadastro só com `PipelineBuilder` correspondente; mensagem com só o `execution_id`; idempotência por troca condicional de status; novas tentativas só antes do início do pipeline, e DLQ para o resto.
+- **Ordem:** seguindo o líder, o usuário decidiu começar pelo **Worker**, com repositórios locais; depois vêm o Banco de Dados e a API. O plano de implementação do Worker está em elaboração.
+- **Documento:** [plano](plans/2026-12-10-plan-worker-api-database.md), que guarda os detalhes que saíram das descrições resumidas do Jira.
+
 **Itens 6, 8 e 7 do roteiro de melhorias (ADRs 017, 018 e 019)**
 
 - **Contexto:**

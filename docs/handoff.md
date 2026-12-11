@@ -151,7 +151,8 @@ Estado anterior (19/11/2026):
 - **VISRES-309 e VISRES-307 (04/12/2026):** implementadas pelo ADR 016, commit `e17aa11`, PR #16 aberto; comentário com o link do PR nas duas tarefas. O status no Jira não foi alterado.
 - **Testes de integração (04/12/2026):** T1–T12 aprovados e commitados em `cd7ef1e`. A reclassificação R1, com o critério do [plano](plans/2026-12-04-plan-integration-tests.md#4-critério-de-classificação-r1) e incluindo o relatório (aprovado pelo usuário), está feita, verificada e commitada em `fedec66`. O R2 não foi aprovado.
 - **VISRES-303 (07/12/2026):** implementada, validada e versionada na `feature/evento-entrada`, em PR empilhado sobre o #17, aguardando revisão. Na tarefa do Jira, um comentário explica por que não há testes de integração (o `Event` ainda não colabora com nenhuma camada). O status no Jira não foi alterado. A ligação do `Event.sensor_data` à primeira etapa não fazia parte da tarefa e continua sem dono.
-- **Próximas tarefas do Jira sugeridas:** 306 (`PipelineRepository`), 304 (`Step`: falta decidir quem guarda as saídas de cada execução) e 310 (`PipelineSelector`). A 307 e a 309 foram cobertas pelo ADR 016.
+- **Worker, API e Banco de Dados (10/12/2026):** a 306 e a 310 viraram "Banco de Dados" e "Worker", e foi criada a VISRES-376 "API". Planejamento aprovado, sem código: [plano](plans/2026-12-10-plan-worker-api-database.md).
+- **Próximas tarefas do Jira sugeridas (antes de 10/12/2026):** 306 (`PipelineRepository`), 304 (`Step`: falta decidir quem guarda as saídas de cada execução) e 310 (`PipelineSelector`). A 307 e a 309 foram cobertas pelo ADR 016.
 - **Aguardando o usuário:**
   1. Aprovar o resultado da reorganização.
   2. **Próxima prioridade indicada pelo usuário (não iniciada):** testes de ponta a ponta dos dois pipelines, com um relatório de execução persistido como artefato, contendo os resultados e as evidências de cada pipeline. Começa por um **plano** para aprovação.
@@ -320,6 +321,8 @@ Veja o [log](log.md) para o histórico completo.
   Veja o [plano](plans/2026-12-04-plan-integration-tests.md#7-problemas-arquiteturais-registrados-não-resolvidos).
 
 ## 9. Próxima ação concreta
+
+**Agora (10/12/2026, noite):** Worker (VISRES-310), Banco de Dados (VISRES-306) e API (VISRES-376) planejados no Jira; detalhes no [plano](plans/2026-12-10-plan-worker-api-database.md). Decisão do usuário, seguindo o líder: **começar pelo Worker**, com repositórios locais. O plano de implementação do Worker está em elaboração e precisa de aprovação antes do código; dependências novas (FastAPI, Mongo, RabbitMQ) exigem aprovação.
 
 **Agora (10/12/2026):** o usuário revisa os itens 6, 8 e 7, sem commit, na `feature/definicao-execucao`. Pendências, só com autorização:
 1. revisão do PR da `feature/definicao-execucao` (empilhado sobre o da `feature/evento-entrada`);

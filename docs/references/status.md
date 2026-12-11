@@ -93,6 +93,7 @@ Legenda: **Verificado** = inspecionado no código e/ou executado em 17/11/2026 �
 | Definição × execução (item 7, [ADR 019](../adr/019-pipeline-definition-and-execution.md)) | **Verificado** em 10/12/2026; aprovado pelo usuário (`<raiz>/<shop>/<sensor>/<execution_id>`); sem commit | `Execution.start` e `PipelineBuilder` em `mlops_workflows/execution/`; o `Event` chega à primeira etapa; [definição e execução](execution.md) |
 | Suíte em 10/12/2026 | **Verificado** | 535 passed + 2 skipped; experimentos 332 + 1 skipped; Ruff e `okf_lint` OK |
 | Orquestrador restante (`PipelineSelector`, `PipelineRepository`) | Só esqueleto e interface | `domain.py`: `PipelineRepository.get_by_id() -> PipelineBuilder` (desde 10/12/2026) sem implementação; `PipelineSelector` com `NotImplementedError`. O `Event` é consumido por `Execution` e `PipelineBuilder`, não pelo `WorkflowRunner` |
+| Worker (RabbitMQ), API (FastAPI) e Banco de Dados (MongoDB) | **Aprovado** em 10/12/2026 como planejamento; **não implementado** | VISRES-310, VISRES-376 e VISRES-306 no Jira (a 306 e a 310 substituem o `PipelineRepository` e o `PipelineSelector`); detalhes no [plano](../plans/2026-12-10-plan-worker-api-database.md); ordem decidida: Worker primeiro |
 
 ## Resultados de testes por arquivo (17/11/2026; validador acrescentado em 18/11/2026)
 
