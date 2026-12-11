@@ -2,6 +2,26 @@
 
 Entradas da mais recente para a mais antiga. Datas absolutas. Formato e regras em [diretrizes OKF](references/okf-guidelines.md#log).
 
+## 2026-12-11
+
+**Worker verificado com RabbitMQ real**
+
+- **Ambiente:** o usuário instalou o Docker (`docker.io` 26.1 do Debian 13) e subiu o `rabbitmq:4-management`, versão **4.4.1**.
+- **Testes `real_broker`:** 3 passed. O primeiro já existia: a mensagem roda o pipeline e o resultado chega na fila de saída. Dois são novos: `RETRY` entrega 4 vezes e manda para a DLQ; `DEAD_LETTER` manda na primeira entrega.
+- **Medido:** `x-delivery-limit: 3` com `basic_reject(requeue=True)` = 4 entregas no total (1 + 3 novas tentativas). Com `basic_nack(requeue=True)`, a mensagem foi entregue 12 vezes, até o teto da sondagem, sem ir para a DLQ: a escolha do `basic_reject` está confirmada.
+- **Corrigido:** o temporizador de segurança do teste disparava depois de a conexão fechar; agora é cancelado.
+- **Registrado:** o pika 1.5.1 já marca o `BlockingConnection` como obsoleto; migrar para `pika.Connection` é tarefa futura.
+
+**Worker com RabbitMQ (VISRES-310; ADRs 020 e 021)**
+
+- **Decisões do usuário:** código no pacote `worker/` deste repositório; cliente `pika` como dependência opcional `worker` (instalado: pika 1.5.1); cópia da configuração só gravada no registro; commit do planejamento no PR #19 (`6a389c0`) e nova branch `feature/worker`.
+- **Biblioteca:** `SerializedReference` e `SerializedEvent` (ADR 020); `ExecutionMessage`; `ExecutionRecord`, `ExecutionRepository`, `JsonFileExecutionRepository` e `InMemoryPipelineRepository` em `mlops_workflows/repositories/`; `BloodCellsPipelineBuilder` em `mlops_workflows/pipelines/`; `PipelineNotFoundError` em `domain.py`; esqueleto `PipelineSelector` removido.
+- **Worker:** `ExecutionHandler` (fronteira de novas tentativas no `try_start`), `Outcome`, catálogo local, adaptador pika (filas quorum, `x-delivery-limit: 3`, DLQ, thread por mensagem com `add_callback_threadsafe`), `python -m worker` e `python -m worker.submit`.
+- **Verificação conferida na documentação (agente de pesquisa):** desde o RabbitMQ 4.3 o `basic_nack` não conta para o limite de entregas, por isso o worker usa `basic_reject`; o padrão do pika para trabalho longo é a thread com `add_callback_threadsafe`.
+- **Testes (reais):** suíte principal 596 passed, 3 skipped (antes 535 + 2); o novo pulado é o `real_broker`, sem `RABBITMQ_URL`. Ruff (`check --no-fix` e `format --check`) OK em `mlops_workflows tests scripts examples docs worker`; `okf_lint` OK.
+- **Não verificado:** RabbitMQ real (Docker e RabbitMQ não estão instalados; o sandbox não tem rede). O limite exato de entregas e o dead-letter pelo exchange padrão continuam hipótese.
+- **Problema encontrado:** um script em `scripts/` não importa a biblioteca (o projeto não é instalado no `.venv`); a submissão virou o módulo `worker.submit`.
+
 ## 2026-12-10
 
 **Planejamento de Worker, API e Banco de Dados (sem código)**

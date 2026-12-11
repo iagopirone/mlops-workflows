@@ -38,4 +38,5 @@ Documentos vivos: contratos, componentes, artefatos, estado e regras. O código 
 * [Testes automatizados](test-suite.md) - Suítes, organização, comandos e resultados reais.
 * [Ferramentas de desenvolvimento](tooling.md) - Python, uv, Ruff, pytest, pre-commit e práticas de versionamento.
 * [Mecanismos transitórios](transitional-mechanisms.md) - Registro do que é provisório no código ou na documentação, com o critério para remover ou consolidar cada item.
+* [Worker (RabbitMQ)](worker.md) - Como o worker consome pedidos do RabbitMQ, executa o pipeline e publica o resultado; peças, filas, resultados possíveis, catálogo local, comandos e limitações.
 * [WorkflowRunner e execução das etapas](workflow-runner.md) - Step.execute() e WorkflowRunner em mlops_workflows/workflow_runner/ — contratos, conferência das saídas, seleção das etapas prontas, falhas, conclusão, limitações e testes.

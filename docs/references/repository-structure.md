@@ -28,7 +28,9 @@ sources:
 mlops-workflows/
 ├── CLAUDE.md                          # instruções para agentes (nc)
 ├── mlops_workflows/
-│   ├── domain.py                      # PipelineRepository + esqueleto PipelineSelector; importa Event e Pipeline
+│   ├── domain.py                      # PipelineRepository + PipelineNotFoundError (PipelineSelector removido em 11/12/2026, ADR 021)
+│   ├── pipelines/                     # BloodCellsPipelineBuilder (11/12/2026, ADR 021)
+│   ├── repositories/                  # ExecutionRecord, ExecutionRepository e implementações locais (11/12/2026, ADR 021)
 │   ├── event/                         # Event: modelo Pydantic do pedido de processamento (VISRES-303, 07/12/2026, nc)
 │   ├── execution/                     # Execution (diretório por execução) e PipelineBuilder (ADR 019, 10/12/2026, nc)
 │   ├── pipeline/                      # Step (com execute(), ADR 016), Pipeline (Pydantic, validados na criação; PR #12 + ADR 014; fluxo de dados, ADR 018)
@@ -52,6 +54,7 @@ mlops-workflows/
 │       ├── visual_question_answering/ # VisualQuestionAnswerer + component (nc)
 │       ├── text_detection_parsing/    # TextDetectionParser + component (nc)
 │       └── class_counting/            # ClassCountingComponent (nc, 23/11/2026)
+├── worker/                            # worker RabbitMQ: ExecutionHandler, catálogo, adaptador pika, submit (11/12/2026, ADR 021)
 ├── examples/demo_detection.py
 ├── examples/demo_class_counting.py    # contagem a partir de um JSON de detecções ou do YOLO (nc, 23/11/2026)
 ├── experiments/mirage/              # prova de conceito isolada: run_poc.py, evaluate_detections.py, prompts/, tests/, ruff.toml, README (nc)

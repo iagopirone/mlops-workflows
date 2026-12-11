@@ -170,7 +170,30 @@ class PipelineBuilder(ABC):
 
 - `Execution.start` cria `<output_root>/<shop_id>/<sensor_id>/<execution_id>`. Levanta `FileExistsError` se o diretório já existir e `ValidationError` se algum id não for um nome de diretório simples.
 - `build` recusa um evento de outro pipeline (`ValueError`) e monta o `Pipeline` com `inputs=(event.sensor_data, *fixed_inputs)`.
-- `PipelineRepository.get_by_id()` (`domain.py`) devolve um `PipelineBuilder`. Detalhes em [definição e execução](execution.md) e no [ADR 019](../adr/019-pipeline-definition-and-execution.md).
+- `PipelineRepository.get_by_id()` (`domain.py`) devolve um `PipelineBuilder` e levanta `PipelineNotFoundError` para id desconhecido. Detalhes em [definição e execução](execution.md) e no [ADR 019](../adr/019-pipeline-definition-and-execution.md).
+- O esqueleto `PipelineSelector` foi removido em 11/12/2026: o `ExecutionHandler` do worker faz o papel dele ([ADR 021](../adr/021-worker-rabbitmq.md)).
+
+## Gravação, repositórios e worker (11/12/2026)
+
+```python
+class SerializedReference(BaseModel):  # strict, frozen; type: rótulo da classe
+    type: Literal[
+        "image", "video", "detection", "text", "class_count", "execution_report"
+    ]
+    name: str
+    location: str
+
+
+class ExecutionRepository(ABC):
+    def create(self, record: ExecutionRecord) -> None: ...
+    def get(self, execution_id: str) -> ExecutionRecord: ...
+    def try_start(self, execution_id: str) -> bool: ...  # queued -> running, uma vez
+    def mark_succeeded(self, execution_id: str, outputs) -> None: ...
+    def mark_failed(self, execution_id: str, error: str) -> None: ...
+```
+
+- `SerializedReference` e `SerializedEvent` fazem ida e volta por JSON mantendo a classe da referência ([ADR 020](../adr/020-reference-serialization.md)).
+- A mensagem da fila é `ExecutionMessage` (só o `execution_id`); o `ExecutionHandler.handle()` devolve `ACK`, `RETRY` ou `DEAD_LETTER` ([ADR 021](../adr/021-worker-rabbitmq.md), [worker](worker.md)).
 
 ## Interfaces de modelo (injetadas pelo construtor)
 
