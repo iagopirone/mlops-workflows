@@ -32,7 +32,8 @@ Um `Pipeline` guarda componentes com destinos fixos. Antes desta mudança, execu
 |---|---|
 | `mlops_workflows/execution/execution.py` | `Execution` e o tipo `PathSegment` (nome de diretório simples) |
 | `mlops_workflows/execution/pipeline_builder.py` | `PipelineBuilder` (fábrica abstrata) |
-| `mlops_workflows/domain.py` | `PipelineRepository.get_by_id() -> PipelineBuilder` |
+| `mlops_workflows/pipelines/blood_cells.py` | `BloodCellsPipelineBuilder` e `BloodCellsSettings` (desde 11/12 e 14/12/2026) |
+| `worker/pipeline_factory.py` | `create_builder(pipeline_id, config)`: builder a partir da cópia da configuração ([ADR 022](../adr/022-two-workers-crud-api.md)) |
 
 ## `Execution`
 
@@ -69,14 +70,12 @@ pipeline = builder.build(execution)
 WorkflowRunner().run(pipeline)
 ```
 
-O `BloodCellsBuilder` (detect → visualize + count) existe só nos testes (`tests/integration/workflow_runner/test_execution_flow.py`).
+O `BloodCellsBuilder` dos testes (`tests/integration/workflow_runner/test_execution_flow.py`) tem um equivalente no pacote desde 11/12/2026, o `BloodCellsPipelineBuilder`. Nos workers, o builder vem da cópia da configuração de cada execução ([worker](worker.md)).
 
 ## Limitações e pendências
 
 - **Sem limpeza:** se `build` ou a execução falharem, o diretório criado fica vazio ou incompleto. Não há *rollback*.
-- **Sem registro da execução:** estado, horários e modelo usado não são persistidos.
-- **Sem implementação de `PipelineRepository` e `PipelineSelector`** (VISRES-306 e 310).
-- **Nenhum builder concreto no pacote:** o pipeline de células sanguíneas está só nos testes.
+- **Registro da execução:** desde 11/12/2026, o `ExecutionRecord` guarda estado, horários, saídas e a cópia da configuração ([worker](worker.md)).
 
 ## Testes (verificados em 10/12/2026)
 

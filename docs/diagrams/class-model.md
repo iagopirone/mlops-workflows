@@ -21,6 +21,8 @@ sources:
 
 > **Origem:** `docs/diagrams/02-class-diagram.mmd` (commit `6a30f8b`), migrado em 18/11/2026 sem alterar o Mermaid. Representa a arquitetura **proposta** no [ADR 001](../adr/001-workflow-architecture.md); o orquestrador **não estava implementado** (`domain.py` só tinha esqueletos) até 04/12/2026; veja a divergência de 04/12/2026 abaixo. Para o fluxo realmente implementado, veja [pipeline atual](current-pipeline.md).
 >
+> **Divergência (14/12/2026, [ADR 022](../adr/022-two-workers-crud-api.md)):** o `PipelineSelector` não existe (removido em 11/12/2026), e o `PipelineRepository` não contém pipelines: guarda o cadastro (`PipelineRecord`), e cada execução monta o seu `Pipeline` com um `PipelineBuilder`. Veja [dois workers, duas filas e API](two-workers-architecture.md).
+>
 > **Divergência (26/11/2026, [ADR 012](../adr/012-pipeline-structure-validation.md)):** no código, `Step.depends_on` guarda os **identificadores** das etapas (`tuple[str, ...]`), não objetos `Step`, e o `Pipeline` tem a finalização num campo próprio (`finalization`). Veja [pipeline e etapas](../references/pipeline.md).
 >
 > **Divergência (30/11/2026, [ADR 013](../adr/013-step-selection.md)):** o `StepSelector` está implementado em `mlops_workflows/step_selector/` com o contrato da sequência, `execute(pipeline, started_steps, completed_steps) -> list[Step]`, e não `execute(pipeline)` como no diagrama abaixo, que continua sem alteração. Veja [seleção de etapas](../references/step-selector.md).

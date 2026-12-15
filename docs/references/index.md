@@ -2,6 +2,7 @@
 
 Documentos vivos: contratos, componentes, artefatos, estado e regras. O código é a fonte de verdade.
 
+* [API REST (CRUD de pipelines e execuções)](api.md) - Endpoints, corpos, códigos de erro, repositórios MongoDB e comandos da API FastAPI que só intermedeia o acesso aos repositórios.
 * [Artefato de contagem de classes](artifact-class-count.md) - ClassCount, ClassCountContent e ClassCountReference — esquema, validações de consistência e persistência em JSON da saída do ClassCountingComponent.
 * [Artefatos de detecção](artifact-detection.md) - Esquema de detecções, validação, persistência e contratos de coordenadas.
 * [Relatório de execução e drivers de ponta a ponta](artifact-execution-report.md) - ExecutionReport (artefato tipado), drivers dos pipelines YOLO e MIRAGE, conversor de anotações BCCD e reúso do avaliador para o YOLO.
@@ -38,5 +39,5 @@ Documentos vivos: contratos, componentes, artefatos, estado e regras. O código 
 * [Testes automatizados](test-suite.md) - Suítes, organização, comandos e resultados reais.
 * [Ferramentas de desenvolvimento](tooling.md) - Python, uv, Ruff, pytest, pre-commit e práticas de versionamento.
 * [Mecanismos transitórios](transitional-mechanisms.md) - Registro do que é provisório no código ou na documentação, com o critério para remover ou consolidar cada item.
-* [Worker (RabbitMQ)](worker.md) - Como o worker consome pedidos do RabbitMQ, executa o pipeline e publica o resultado; peças, filas, resultados possíveis, catálogo local, comandos e limitações.
+* [Workers (RabbitMQ)](worker.md) - Os dois workers — preparação (evento → registro queued → execution_id) e execução (pipeline → registro final) —, as duas filas, os resultados possíveis, o acesso pela API, comandos e limitações.
 * [WorkflowRunner e execução das etapas](workflow-runner.md) - Step.execute() e WorkflowRunner em mlops_workflows/workflow_runner/ — contratos, conferência das saídas, seleção das etapas prontas, falhas, conclusão, limitações e testes.

@@ -3,17 +3,17 @@
 import logging
 from pathlib import Path
 
-from pydantic import ConfigDict, InstanceOf, validate_call
+from pydantic import ConfigDict, InstanceOf, ValidationError, validate_call
 
-from mlops_workflows.domain import PipelineRepository
 from mlops_workflows.execution.execution import Execution
+from mlops_workflows.execution.execution_message import ExecutionMessage
 from mlops_workflows.repositories.execution_repository import (
     ExecutionNotFoundError,
     ExecutionRepository,
 )
 from mlops_workflows.workflow_runner.workflow_runner import WorkflowRunner
 from worker.outcome import Outcome
-from worker.result_publisher import ResultPublisher
+from worker.pipeline_factory import BuilderFactory, create_builder
 
 logger = logging.getLogger(__name__)
 
@@ -24,31 +24,40 @@ class ExecutionHandler:
     The boundary between retrying and dead-lettering is ``try_start``:
 
     - before it returns ``True``, nothing has run, so a temporary failure
-      (storage unavailable, for instance) is worth a ``RETRY``; an unknown
-      or malformed identifier is a ``DEAD_LETTER``;
+      (API unavailable, for instance) is worth a ``RETRY``; an unknown or
+      malformed identifier is a ``DEAD_LETTER``;
     - ``False`` means another delivery already took the execution: ``ACK``;
     - after it returns ``True``, a new delivery would find the execution
       running and drop it, so any failure marks the execution as failed and
       ends in ``DEAD_LETTER``.
 
-    The execution keeps the message's identifier: the record, the output
-    directory and the published result all use the same ``execution_id``.
+    The execution keeps the message's identifier: the record and the output
+    directory use the same ``execution_id``. The pipeline is built from the
+    configuration copied into the record when the execution was requested.
+    The result is the record itself; nothing else is published.
     """
 
     @validate_call(config=ConfigDict(strict=True, arbitrary_types_allowed=True))
     def __init__(
         self,
-        pipelines: InstanceOf[PipelineRepository],
         executions: InstanceOf[ExecutionRepository],
-        publisher: InstanceOf[ResultPublisher],
         output_root: InstanceOf[Path],
+        builder_factory: BuilderFactory = create_builder,
         runner: InstanceOf[WorkflowRunner] | None = None,
     ):
-        self.pipelines = pipelines
         self.executions = executions
-        self.publisher = publisher
         self.output_root = output_root
+        self.builder_factory = builder_factory
         self.runner = runner or WorkflowRunner()
+
+    def handle_message(self, body: bytes) -> Outcome:
+        """Read an ``ExecutionMessage`` and handle it; dead-letter bad bodies."""
+        try:
+            execution_id = ExecutionMessage.model_validate_json(body).execution_id
+        except ValidationError:
+            logger.error("Invalid execution message; dead-lettering it")
+            return Outcome.DEAD_LETTER
+        return self.handle(execution_id)
 
     def handle(self, execution_id: str) -> Outcome:
         """Run the execution once and say how to settle the message."""
@@ -73,19 +82,16 @@ class ExecutionHandler:
 
         try:
             self.executions.mark_succeeded(execution_id, outputs)
-            self.publisher.publish(self.executions.get(execution_id))
         except Exception:
-            logger.exception(
-                "Execution %s ran, but its result was not recorded or published",
-                execution_id,
-            )
+            logger.exception("Execution %s ran, but was not recorded", execution_id)
             return Outcome.DEAD_LETTER
         return Outcome.ACK
 
     def _run(self, execution_id: str) -> tuple:
         """Build and run the pipeline; return the references it wrote."""
-        event = self.executions.get(execution_id).event.to_event()
-        builder = self.pipelines.get_by_id(event.pipeline_id)
+        record = self.executions.get(execution_id)
+        event = record.event.to_event()
+        builder = self.builder_factory(event.pipeline_id, record.pipeline_config)
         execution = Execution.start(event, self.output_root, execution_id=execution_id)
         pipeline = builder.build(execution)
         self.runner.run(pipeline)
@@ -94,7 +100,7 @@ class ExecutionHandler:
         )
 
     def _record_failure(self, execution_id: str, error: Exception) -> None:
-        """Mark the execution as failed and publish it, as far as possible.
+        """Mark the execution as failed, as far as possible.
 
         If this also fails, the message still goes to the dead-letter queue
         and the execution may stay ``running``: a known open issue.
@@ -103,6 +109,5 @@ class ExecutionHandler:
             self.executions.mark_failed(
                 execution_id, f"{type(error).__name__}: {error}"
             )
-            self.publisher.publish(self.executions.get(execution_id))
         except Exception:
             logger.exception("Could not record the failure of %s", execution_id)

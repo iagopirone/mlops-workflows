@@ -28,6 +28,13 @@ sources:
 
 Página para apresentar ao time o que foi construído até 02/12/2026, como as camadas se ligam e o que falta para a orquestração completa. Os detalhes de cada camada ficam nas páginas de referência; os diagramas anteriores continuam válidos para o seu recorte (veja [relação com os outros diagramas](#relação-com-os-outros-diagramas)).
 
+> **Atualização de 14/12/2026 ([ADR 022](../adr/022-two-workers-crud-api.md)).** Esta página é o retrato de 02/12/2026. A camada "o que falta" (`PipelineSelector`, implementação do `PipelineRepository`) foi **superada**:
+>
+> - o `PipelineSelector` saiu em 11/12/2026;
+> - hoje há dois workers, duas filas, uma API só de CRUD e o MongoDB, onde o `PipelineRepository` guarda o cadastro dos pipelines.
+>
+> A arquitetura atual está em [dois workers, duas filas e API](two-workers-architecture.md). O restante desta página não foi redesenhado.
+
 > **Atualização de 04/12/2026 ([ADR 016](../adr/016-step-execution-and-workflow-runner.md)).** A camada de orquestração mudou:
 > - o `StepSelector` e o `ComponentExecutor` foram **removidos**;
 > - o `Step` ganhou `execute()`, que chama `prepare()` e `execute()` do componente e confere as saídas;

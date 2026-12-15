@@ -37,7 +37,11 @@ O usuário relatou a refatoração de um detector inicialmente restrito a RBC/WB
 `YoloDetectorConfig` (Pydantic):
 
 - `model_path`: caminho do modelo `.onnx`.
-- `class_names`: nomes opcionais; alternativa aos metadados ONNX.
+- `class_names`: nomes opcionais. **Desde 15/12/2026 ([ADR 023](../adr/023-yolo-class-names-checked-against-metadata.md)):**
+  - se o modelo tiver a entrada `names` nos metadados, `class_names` precisa ser idêntico a ela, com os mesmos nomes na mesma ordem; senão, `ValueError` ao carregar;
+  - sem metadados, vale `class_names`;
+  - sem `class_names`, valem os metadados (comportamento de antes);
+  - metadados `names` ilegíveis são sempre erro.
 - `confidence_threshold`: valor padrão 0,25.
 - `iou_threshold`: valor padrão 0,5.
 

@@ -1,11 +1,12 @@
 """Run stored executions through the handler, without RabbitMQ.
 
-The blood-cell pipeline runs for real with a fake detector, local JSON
-records and a recording publisher, so each test checks the ``Outcome``, the
-stored record and what was published.
+The blood-cell pipeline runs for real with a fake detector and local JSON
+records. The builder comes from the configuration copied into each record,
+so each test checks the ``Outcome`` and the stored record.
 """
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -23,15 +24,12 @@ from mlops_workflows.repositories.execution_record import (
     ExecutionRecord,
     ExecutionStatus,
 )
-from mlops_workflows.repositories.in_memory_pipeline_repository import (
-    InMemoryPipelineRepository,
-)
 from mlops_workflows.repositories.json_file_execution_repository import (
     JsonFileExecutionRepository,
 )
 from worker.execution_handler import ExecutionHandler
 from worker.outcome import Outcome
-from worker.result_publisher import ResultPublisher
+from worker.pipeline_factory import create_builder
 
 
 class FakeDetector(ObjectDetector):
@@ -51,17 +49,6 @@ class FakeDetector(ObjectDetector):
         ]
 
 
-class RecordingPublisher(ResultPublisher):
-    def __init__(self, error: Exception | None = None):
-        self.published: list[ExecutionRecord] = []
-        self.error = error
-
-    def publish(self, record: ExecutionRecord) -> None:
-        if self.error is not None:
-            raise self.error
-        self.published.append(record)
-
-
 class UnavailableRepository(JsonFileExecutionRepository):
     """Fail like a storage that cannot be reached."""
 
@@ -76,6 +63,13 @@ class FailureNotRecordedRepository(JsonFileExecutionRepository):
         raise ConnectionError("storage unavailable")
 
 
+class SuccessNotRecordedRepository(JsonFileExecutionRepository):
+    """Fail when recording a success."""
+
+    def mark_succeeded(self, execution_id, outputs) -> None:
+        raise ConnectionError("storage unavailable")
+
+
 def save_image(directory) -> ImageReference:
     image = np.zeros((64, 64, 3), dtype=np.uint8)
     image[10:50, 10:50] = (40, 80, 160)
@@ -86,16 +80,23 @@ def save_image(directory) -> ImageReference:
 
 @pytest.fixture
 def setup(tmp_path):
-    """Return a factory of (handler, repository, publisher, detector)."""
+    """Return a factory of (handler, repository, detector, configs seen)."""
 
     def make(
         repository_class=JsonFileExecutionRepository,
         detector=None,
-        publisher=None,
         pipeline_id="blood-cells",
     ):
         detector = detector or FakeDetector()
-        publisher = publisher or RecordingPublisher()
+        configs: list[dict] = []
+
+        def blood_cells(config):
+            configs.append(config)
+            return BloodCellsPipelineBuilder(detector, config.get("counted_classes"))
+
+        def builder_factory(pipeline_id, config):
+            return create_builder(pipeline_id, config, {"blood-cells": blood_cells})
+
         repository = repository_class(tmp_path / "executions")
         event = Event(
             pipeline_id=pipeline_id,
@@ -107,23 +108,19 @@ def setup(tmp_path):
             ExecutionRecord(
                 execution_id="exec01",
                 event=SerializedEvent.from_event(event),
+                pipeline_config={"counted_classes": ["RBC"]},
                 created_at=datetime(2026, 12, 11, tzinfo=UTC),
             )
         )
-        handler = ExecutionHandler(
-            InMemoryPipelineRepository((BloodCellsPipelineBuilder(detector),)),
-            repository,
-            publisher,
-            tmp_path / "outputs",
-        )
-        return handler, repository, publisher, detector
+        handler = ExecutionHandler(repository, tmp_path / "outputs", builder_factory)
+        return handler, repository, detector, configs
 
     return make
 
 
-def test_success_is_recorded_published_and_acked(setup, tmp_path):
-    """Run the pipeline under the message's id and publish the result."""
-    handler, repository, publisher, _ = setup()
+def test_success_is_recorded_and_acked(setup, tmp_path):
+    """Run the pipeline under the message's id and record its outputs."""
+    handler, repository, _, _ = setup()
 
     outcome = handler.handle("exec01")
 
@@ -140,43 +137,47 @@ def test_success_is_recorded_published_and_acked(setup, tmp_path):
         str(directory / name)
         for name in ("detections.json", "annotated.png", "counts.json")
     }
-    assert [published.execution_id for published in publisher.published] == ["exec01"]
-    assert publisher.published[0].status is ExecutionStatus.SUCCEEDED
+
+
+def test_the_builder_uses_the_configuration_copied_into_the_record(setup):
+    """Build from the record's copy, not from the current registration."""
+    handler, _, _, configs = setup()
+
+    handler.handle("exec01")
+
+    assert configs == [{"counted_classes": ["RBC"]}]
 
 
 def test_a_repeated_delivery_is_acked_without_running_again(setup):
     """Run the pipeline once when the same message arrives twice."""
-    handler, _, publisher, detector = setup()
+    handler, _, detector, _ = setup()
 
     outcomes = (handler.handle("exec01"), handler.handle("exec01"))
 
     assert outcomes == (Outcome.ACK, Outcome.ACK)
     assert detector.calls == 1
-    assert len(publisher.published) == 1
 
 
 @pytest.mark.parametrize("execution_id", ["missing", "../escape"])
 def test_unknown_or_invalid_ids_are_dead_lettered(setup, execution_id):
     """Do not retry a message that names no stored execution."""
-    handler, _, publisher, detector = setup()
+    handler, _, detector, _ = setup()
 
     assert handler.handle(execution_id) is Outcome.DEAD_LETTER
     assert detector.calls == 0
-    assert publisher.published == []
 
 
 def test_storage_unavailable_before_start_is_retried(setup):
     """Retry when nothing has run yet."""
-    handler, _, publisher, detector = setup(repository_class=UnavailableRepository)
+    handler, _, detector, _ = setup(repository_class=UnavailableRepository)
 
     assert handler.handle("exec01") is Outcome.RETRY
     assert detector.calls == 0
-    assert publisher.published == []
 
 
-def test_a_pipeline_failure_is_recorded_published_and_dead_lettered(setup):
+def test_a_pipeline_failure_is_recorded_and_dead_lettered(setup):
     """Mark the execution as failed instead of retrying it."""
-    handler, repository, publisher, _ = setup(
+    handler, repository, _, _ = setup(
         detector=FakeDetector(error=RuntimeError("model crashed"))
     )
 
@@ -184,13 +185,10 @@ def test_a_pipeline_failure_is_recorded_published_and_dead_lettered(setup):
     record = repository.get("exec01")
     assert record.status is ExecutionStatus.FAILED
     assert "StepExecutionError" in record.error
-    assert [published.status for published in publisher.published] == [
-        ExecutionStatus.FAILED
-    ]
 
 
 def test_an_unknown_pipeline_is_recorded_as_a_failure(setup):
-    """Fail the execution when its pipeline is not available."""
+    """Fail the execution when no code builds its pipeline."""
     handler, repository, _, _ = setup(pipeline_id="people")
 
     assert handler.handle("exec01") is Outcome.DEAD_LETTER
@@ -199,14 +197,61 @@ def test_an_unknown_pipeline_is_recorded_as_a_failure(setup):
     assert "PipelineNotFoundError" in record.error
 
 
-def test_a_publish_failure_after_success_is_dead_lettered(setup):
-    """Keep the success recorded and send the message for inspection."""
-    handler, repository, _, _ = setup(
-        publisher=RecordingPublisher(error=ConnectionError("broker down"))
+def test_class_names_out_of_metadata_order_fail_the_execution(tmp_path, monkeypatch):
+    """Record a failed execution, not swapped labels (ADR 023).
+
+    Uses the real builder factory and detector; only the ONNX session is
+    simulated, with the class names of the blood-cell model.
+    """
+    session = SimpleNamespace(
+        get_inputs=lambda: [SimpleNamespace(name="images", shape=[1, 3, 640, 640])],
+        get_modelmeta=lambda: SimpleNamespace(
+            custom_metadata_map={"names": "{0: 'RBC', 1: 'WBC', 2: 'Platelets'}"}
+        ),
     )
+    monkeypatch.setattr(
+        "mlops_workflows.components.object_detection.detectors.yolo_detector.ort.InferenceSession",
+        lambda *args, **kwargs: session,
+    )
+    model_path = tmp_path / "best.onnx"
+    model_path.write_bytes(b"fake model")
+    repository = JsonFileExecutionRepository(tmp_path / "executions")
+    event = Event(
+        pipeline_id="blood-cells",
+        sensor_data=save_image(tmp_path),
+        shop_id="shop01",
+        sensor_id="sensor01",
+    )
+    repository.create(
+        ExecutionRecord(
+            execution_id="exec01",
+            event=SerializedEvent.from_event(event),
+            pipeline_config={
+                "detector": {
+                    "model_path": str(model_path),
+                    "class_names": ["Platelets", "RBC", "WBC"],
+                }
+            },
+            created_at=datetime(2026, 12, 15, tzinfo=UTC),
+        )
+    )
+    handler = ExecutionHandler(repository, tmp_path / "outputs")
 
     assert handler.handle("exec01") is Outcome.DEAD_LETTER
-    assert repository.get("exec01").status is ExecutionStatus.SUCCEEDED
+    record = repository.get("exec01")
+    assert record.status is ExecutionStatus.FAILED
+    assert record.error.startswith("ValueError: class_names")
+    assert "do not match the model metadata" in record.error
+    assert "['RBC', 'WBC', 'Platelets']" in record.error
+    assert not (tmp_path / "outputs").exists()
+
+
+def test_a_success_that_cannot_be_recorded_is_dead_lettered(setup):
+    """Send the message for inspection; the outputs stay on disk."""
+    handler, repository, _, _ = setup(repository_class=SuccessNotRecordedRepository)
+
+    assert handler.handle("exec01") is Outcome.DEAD_LETTER
+    assert repository.get("exec01").status is ExecutionStatus.RUNNING
 
 
 def test_a_failure_that_cannot_be_recorded_stays_running(setup):
@@ -218,3 +263,27 @@ def test_a_failure_that_cannot_be_recorded_stays_running(setup):
 
     assert handler.handle("exec01") is Outcome.DEAD_LETTER
     assert repository.get("exec01").status is ExecutionStatus.RUNNING
+
+
+def test_handle_message_reads_the_execution_id(setup):
+    handler, repository, _, _ = setup()
+
+    assert handler.handle_message(b'{"execution_id": "exec01"}') is Outcome.ACK
+    assert repository.get("exec01").status is ExecutionStatus.SUCCEEDED
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"exec01",
+        b"\xff\xfe",
+        b'{"execution_id": "../x"}',
+        b'{"execution_id": "exec01", "event": {}}',
+    ],
+)
+def test_handle_message_dead_letters_invalid_bodies(setup, body):
+    """Never retry a message that cannot be read."""
+    handler, _, detector, _ = setup()
+
+    assert handler.handle_message(body) is Outcome.DEAD_LETTER
+    assert detector.calls == 0

@@ -27,7 +27,7 @@ Duas peças executam um [pipeline](pipeline.md):
 - **`Step.execute()`** executa **uma** etapa: chama o componente e confere as saídas;
 - **`WorkflowRunner.run(pipeline)`** decide **a ordem**: seleciona as etapas prontas, executa uma por vez, para na primeira falha e confere a conclusão.
 
-Não existem mais `StepSelector`, `InvalidExecutionStateError` nem `ComponentExecutor`. O `PipelineSelector` continua como esqueleto em `mlops_workflows/domain.py`, fora do runner; o `Event` está em `mlops_workflows/event/` desde 07/12/2026 ([evento de entrada](event.md)) e o runner não o recebe.
+Não existem mais `StepSelector`, `InvalidExecutionStateError` nem `ComponentExecutor`. O `PipelineSelector` foi removido em 11/12/2026; quem chama o runner é o worker de execução ([worker](worker.md)). O `Event` está em `mlops_workflows/event/` ([evento de entrada](event.md)), e o runner não o recebe.
 
 ## Arquivos
 
@@ -93,7 +93,7 @@ Se `visualize` falhar, o runner levanta `StepExecutionError` com `step_name == "
 
 1. **Conferência depois da escrita:** se um componente gravar fora do que declara, o arquivo já existe quando o `ValueError` aparece.
 2. **Sem *rollback*:** depois de uma falha, as saídas das etapas concluídas ficam no disco.
-3. **Fora do escopo:** execução distribuída e concorrente e `PipelineSelector`. Não são dadas como resolvidas ([riscos e perguntas](risks-and-open-questions.md)).
+3. **Fora do escopo do runner:** execução distribuída e concorrente (a distribuição entre máquinas é feita pelos workers e pelas filas, [worker](worker.md)). Não são dadas como resolvidas ([riscos e perguntas](risks-and-open-questions.md)).
 
 **Resolvidas em 10/12/2026:**
 - referências compartilhadas mutáveis: `ArtifactReference` ficou `frozen` ([ADR 018](../adr/018-data-flow-validated-on-construction.md));

@@ -143,7 +143,7 @@ class StepExecutionError(RuntimeError):
 - A primeira falha vira `StepExecutionError(step_name)`, com a exceção original em `__cause__`, e nenhuma etapa nova é iniciada.
 - Ao final, confere que **todas** as etapas foram concluídas; senão, `RuntimeError` com as que faltam.
 - Argumento que não é `Pipeline` levanta `pydantic.ValidationError` (`loc` `(1,)`).
-- Não recebe `Event` nem usa o `PipelineSelector`. O `Event` chega à primeira etapa pelo `PipelineBuilder` (abaixo).
+- Não recebe `Event`. O `Event` chega à primeira etapa pelo `PipelineBuilder` (abaixo).
 - Substitui o `StepSelector` e o `ComponentExecutor`, removidos. Detalhes em [WorkflowRunner e execução das etapas](workflow-runner.md) e no [ADR 016](../adr/016-step-execution-and-workflow-runner.md).
 
 ## `Execution` e `PipelineBuilder` (`mlops_workflows/execution/`)
@@ -170,10 +170,9 @@ class PipelineBuilder(ABC):
 
 - `Execution.start` cria `<output_root>/<shop_id>/<sensor_id>/<execution_id>`. Levanta `FileExistsError` se o diretório já existir e `ValidationError` se algum id não for um nome de diretório simples.
 - `build` recusa um evento de outro pipeline (`ValueError`) e monta o `Pipeline` com `inputs=(event.sensor_data, *fixed_inputs)`.
-- `PipelineRepository.get_by_id()` (`domain.py`) devolve um `PipelineBuilder` e levanta `PipelineNotFoundError` para id desconhecido. Detalhes em [definição e execução](execution.md) e no [ADR 019](../adr/019-pipeline-definition-and-execution.md).
-- O esqueleto `PipelineSelector` foi removido em 11/12/2026: o `ExecutionHandler` do worker faz o papel dele ([ADR 021](../adr/021-worker-rabbitmq.md)).
+- Desde 14/12/2026, o worker de execução cria o builder com `create_builder(pipeline_id, config)` a partir da cópia da configuração gravada na execução. O `PipelineRepository` não devolve mais builders: guarda o cadastro (abaixo). Detalhes em [definição e execução](execution.md), no [ADR 019](../adr/019-pipeline-definition-and-execution.md) e no [ADR 022](../adr/022-two-workers-crud-api.md).
 
-## Gravação, repositórios e worker (11/12/2026)
+## Gravação, repositórios e workers (11/12/2026; atualizado em 14/12/2026)
 
 ```python
 class SerializedReference(BaseModel):  # strict, frozen; type: rótulo da classe
@@ -188,12 +187,20 @@ class ExecutionRepository(ABC):
     def create(self, record: ExecutionRecord) -> None: ...
     def get(self, execution_id: str) -> ExecutionRecord: ...
     def try_start(self, execution_id: str) -> bool: ...  # queued -> running, uma vez
-    def mark_succeeded(self, execution_id: str, outputs) -> None: ...
-    def mark_failed(self, execution_id: str, error: str) -> None: ...
+    def mark_succeeded(self, execution_id: str, outputs) -> None: ...  # de running
+    def mark_failed(self, execution_id: str, error: str) -> None: ...  # queued/running
+
+
+class PipelineRepository(ABC):  # cadastro: PipelineRecord(pipeline_id, config, active)
+    def create(self, record: PipelineRecord) -> None: ...
+    def get(self, pipeline_id: str) -> PipelineRecord: ...
+    def list(self) -> tuple[PipelineRecord, ...]: ...
+    def update(self, record: PipelineRecord) -> None: ...
 ```
 
 - `SerializedReference` e `SerializedEvent` fazem ida e volta por JSON mantendo a classe da referência ([ADR 020](../adr/020-reference-serialization.md)).
-- A mensagem da fila é `ExecutionMessage` (só o `execution_id`); o `ExecutionHandler.handle()` devolve `ACK`, `RETRY` ou `DEAD_LETTER` ([ADR 021](../adr/021-worker-rabbitmq.md), [worker](worker.md)).
+- Implementações: `JsonFileExecutionRepository` (local), `MongoExecutionRepository` e `MongoPipelineRepository` (API) e `HttpExecutionRepository` (workers, pela API).
+- A fila `events` leva um `SerializedEvent`, e a fila `executions` leva um `ExecutionMessage` (só o `execution_id`). `PreparationHandler.handle(body)` e `ExecutionHandler.handle_message(body)` devolvem `ACK`, `RETRY` ou `DEAD_LETTER` ([ADR 021](../adr/021-worker-rabbitmq.md), [ADR 022](../adr/022-two-workers-crud-api.md), [worker](worker.md), [API](api.md)).
 
 ## Interfaces de modelo (injetadas pelo construtor)
 

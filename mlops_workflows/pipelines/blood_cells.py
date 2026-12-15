@@ -1,6 +1,6 @@
 """Define the blood-cell pipeline: detect, then draw and count in parallel."""
 
-from pydantic import ConfigDict, InstanceOf, validate_call
+from pydantic import BaseModel, ConfigDict, InstanceOf, validate_call
 
 from mlops_workflows.artifacts.class_count.class_count_reference import (
     ClassCountReference,
@@ -15,6 +15,9 @@ from mlops_workflows.components.class_counting.class_counting_component import (
 from mlops_workflows.components.detection_visualization.detection_visualization_component import (
     DetectionVisualizationComponent,
 )
+from mlops_workflows.components.object_detection.detectors.yolo_detector import (
+    YoloDetectorConfig,
+)
 from mlops_workflows.components.object_detection.object_detection_component import (
     ObjectDetectionComponent,
 )
@@ -26,6 +29,19 @@ from mlops_workflows.execution.pipeline_builder import PipelineBuilder
 from mlops_workflows.pipeline.step import Step
 
 BLOOD_CELLS_PIPELINE_ID = "blood-cells"
+
+
+class BloodCellsSettings(BaseModel):
+    """Configure the blood-cell pipeline: its detector and counted classes.
+
+    The API validates a registration with it without loading the model;
+    the execution worker uses it to create the detector and the builder.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    detector: YoloDetectorConfig
+    counted_classes: list[str] | None = None
 
 
 class BloodCellsPipelineBuilder(PipelineBuilder):
