@@ -2,6 +2,107 @@
 
 Entradas da mais recente para a mais antiga. Datas absolutas. Formato e regras em [diretrizes OKF](references/okf-guidelines.md#log).
 
+## 2026-12-15
+
+**MongoDB real e teste manual de ponta a ponta (ADR 022)**
+
+- **Ambiente:** o usuário subiu o `mongo:8` em Docker (contêiner `mongo`, porta 27017). O RabbitMQ 4.4.1 já estava rodando.
+- **`real_mongo`:** `MONGODB_URL=mongodb://localhost:27017 UV_NO_CACHE=1 uv run --offline --no-sync python -m pytest -q -rs -p no:cacheprovider -m real_mongo tests/integration/api` → **5 passed**, fora do sandbox.
+- **Teste manual (verificado):** API, Worker 1 e Worker 2 em segundo plano, banco `mlops_workflows_e2e`, YOLO ONNX real. Cadastro (201) → evento → `queued` → `succeeded` com 3 saídas. Detalhes no [worker](references/worker.md#teste-manual-de-ponta-a-ponta-15122026).
+- **Problema encontrado:** o exemplo de cadastro da [API](references/api.md#comandos) informava `class_names` numa ordem diferente da do modelo, e a primeira execução saiu com os rótulos trocados (hemácias como "Platelets"), sem nenhum erro. **Solução:** o exemplo passou a omitir `class_names` (nomes lidos dos metadados do ONNX), com um aviso. Repetido: 17 detecções (15 RBC, 1 WBC, 1 Platelets), imagem conferida.
+- Nessa primeira etapa, só a documentação mudou; a suíte principal deu 634 passed + 11 skipped.
+
+**`class_names` conferido com os metadados do ONNX (ADR 023), evidências e revisão da branch**
+
+- **Pedido do usuário:** conferir `class_names` no detector, ao carregar o ONNX, com erro explícito quando houver divergência; sem `class_names`, manter o comportamento; a API não carrega o modelo. Também preservar as evidências, remover só o banco `mlops_workflows_e2e` e revisar a branch inteira.
+- **Código:**
+  - `YoloDetector`: a leitura dos metadados saiu para `_read_metadata_class_names()` e passou a rodar em todo carregamento. Um `class_names` diferente dos metadados, em nome ou em ordem, levanta `ValueError` com as duas listas.
+  - **Mudança de comportamento:** com `class_names`, metadados ilegíveis agora são erro.
+  - `execution_repository.py`: docstring com linha emendada, reescrita.
+- **Por quê:** o índice da classe vira posição em `class_names`, então uma ordem errada troca os rótulos sem dar erro (visto no teste manual). A regra precisa do modelo carregado e por isso fica no construtor, não no Pydantic ([ADR 023](adr/023-yolo-class-names-checked-against-metadata.md)).
+- **Testes (reais):** 9 unitários e 1 `real_model` novos; três dublês de sessão ganharam metadados vazios. Suíte **643 passed, 12 skipped**. `-m real_model` com o `best.onnx` (autorizado): **3 passed**. Experimentos 332 + 1 skipped. Ruff com `worker` e `api` OK.
+- **Evidências:** guardadas em `outputs/e2e/2026-12-15-two-workers-manual/`, fora do Git, com `SHA256SUMS` conferido: saídas, logs e cópia do banco. Depois, só o `mlops_workflows_e2e` foi removido; sobraram `admin`, `config` e `local`.
+- **Incidente:** um `SHA256SUMS` foi gerado por engano na raiz do repositório. O arquivo, criado nesta tarefa e não versionado, foi apagado.
+- **Revisão da branch (desde `323e75d`):**
+  - **Lido:** o código de `api/`, de `worker/` e de `mlops_workflows/repositories/` (inclusive os arquivos novos) e o `test_execution_handler.py`.
+  - **Não lido:** os demais testes novos, só executados.
+  - Nenhuma regressão encontrada além da docstring.
+  - **Desvio anterior à branch:** o `BloodCellsSettings` usa só `extra="forbid"`, sem `strict=True` como pede o `CLAUDE.md`. Ele já era assim no `worker/pipeline_catalog.py` de `323e75d` e só mudou de arquivo.
+
+  Propostas, sem implementação:
+  - `PIPELINE_SETTINGS` e `FACTORIES` são dois mapas com as mesmas chaves, e nenhum teste confere que coincidem;
+  - os endpoints `async` da API chamam o `pymongo` síncrono e bloqueiam o laço de eventos;
+  - o 409 para qualquer `ValueError` pode esconder erros internos;
+  - o `PreparationHandler` depende da classe concreta `HttpPipelineRepository`;
+  - a API importa o `onnxruntime` (sem carregar o modelo) pela cadeia `registry` → `blood_cells` → `yolo_detector`.
+
+**Ajustes finais antes do commit**
+
+- **Decisões do usuário:**
+  - implementar as propostas 1 (teste dos mapas) e 2 (endpoints síncronos);
+  - manter as propostas 3, 4 e 5 como limitações registradas;
+  - não alterar o `BloodCellsSettings`;
+  - deixar a alteração anterior do `CLAUDE.md` fora do commit, sem descartá-la;
+  - acrescentar um teste do Worker 2 com `class_names` errado.
+
+  Veja a [atualização do ADR 022](adr/022-two-workers-crud-api.md#atualização-de-15122026).
+- **Código:** em `api/app.py`, os quatro endpoints com corpo passaram a `def`, com o corpo lido pela dependência assíncrona `raw_body`.
+- **Testes novos:**
+  - `test_the_api_accepts_only_pipelines_the_worker_can_build`;
+  - `test_class_names_out_of_metadata_order_fail_the_execution`, com a fábrica e o detector reais e a sessão ONNX simulada.
+- **Testes (reais):**
+  - suíte **645 passed, 12 skipped**;
+  - `real_mongo` 5, `real_broker` 4 e `real_model` 3 passed;
+  - experimentos 332 + 1 skipped;
+  - Ruff com `worker` e `api` OK.
+- **Teste manual repetido** com a API real sobre o MongoDB:
+  - `class_names` errado → `failed`, com a mensagem;
+  - sem `class_names` → `succeeded`, 17 detecções;
+  - `PATCH` inválido → 422.
+
+  As evidências estão em `outputs/e2e/2026-12-15-two-workers-rerun/`; depois, o banco `mlops_workflows_e2e` foi removido de novo.
+
+## 2026-12-14
+
+**Dois workers, duas filas, API CRUD e MongoDB (ADR 022)**
+
+- **Contexto:** o líder mudou os requisitos:
+  - Worker 1 de preparação e Worker 2 de execução;
+  - duas filas;
+  - uma API REST só de CRUD;
+  - o MongoDB.
+
+  Diretriz do usuário: o menor aumento de complexidade.
+- **Decisões do usuário:**
+  - dependências `fastapi`, `uvicorn`, `pymongo` (extra `api`) e `httpx` (extra `worker` e `dev`), instaladas com `uv sync --extra worker --extra api`;
+  - o Worker 2 monta o builder a partir da cópia da configuração no registro;
+  - branch nova `feature/dois-workers-api`, a partir da `feature/worker`;
+  - testes reais com RabbitMQ e MongoDB.
+
+  Veja o [plano](plans/2026-12-14-plan-two-workers-api.md).
+- **Código:**
+  - API em `api/` (`create_app`, repositórios Mongo, `python -m api`);
+  - Worker 1 (`PreparationHandler`, `python -m worker.preparation`);
+  - Worker 2 (`ExecutionHandler` sem publicador de resultados e com o builder da cópia; `python -m worker.execution`);
+  - `HttpExecutionRepository`/`HttpPipelineRepository`;
+  - consumidor genérico com publisher confirms;
+  - `PipelineRecord` e o novo `PipelineRepository`;
+  - `mark_failed` também a partir de `queued`;
+  - `BloodCellsSettings` e `PIPELINE_SETTINGS` na biblioteca.
+- **Removidos:** `mlops_workflows/domain.py`, `InMemoryPipelineRepository`, `worker/pipeline_catalog.py`, `worker/result_publisher.py`, `worker/__main__.py`, a fila `execution-results` e os testes correspondentes. O `worker/submit.py` passou a publicar eventos.
+- **Problema encontrado:** o FastAPI valida o corpo no modo Python, e os modelos estritos recusaram datas e enums em JSON (422). **Solução:** a API lê o corpo bruto com `model_validate_json`.
+- **Testes (reais):**
+  - suíte principal **634 passed, 11 skipped** (antes 596 + 3). Os pulados são 5 `real_mongo`, 4 `real_broker` (sem as variáveis de ambiente) e 2 `real_model`;
+  - experimentos 332 passed + 1 skipped;
+  - **`real_broker` com o RabbitMQ 4.4.1: 4 passed**. Inclui o fluxo pelas duas filas reais e a publicação confirmada dentro do callback da conexão, que era hipótese;
+  - Ruff `check --no-fix` e `format --check` OK em `mlops_workflows tests scripts examples docs worker api`.
+- **Não verificado:** os 5 testes `real_mongo`. O MongoDB não está rodando, e o usuário não está no grupo `docker`, então o agente não consegue subir o contêiner.
+- **Documentação:**
+  - novos: [ADR 022](adr/022-two-workers-crud-api.md), [API](references/api.md) e [diagrama dos dois workers](diagrams/two-workers-architecture.md);
+  - [worker](references/worker.md) reescrito;
+  - atualizações nos ADRs 001, 019 e 021;
+  - corrigidas as páginas vivas que ainda diziam que o `PipelineSelector` "continua esqueleto". Era uma divergência anterior a esta tarefa: ele saiu em 11/12/2026.
+
 ## 2026-12-11
 
 **Worker verificado com RabbitMQ real**

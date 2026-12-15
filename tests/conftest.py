@@ -1,14 +1,16 @@
-"""Provide example data shared by unit and integration artifact tests.
+"""Provide example data shared by unit and integration tests.
 
 This is the smallest scope common to ``tests/unit/artifacts/`` and
-``tests/integration/artifacts/``. No fixture here is ``autouse``: each one runs
-only for the tests that request it by name.
+``tests/integration/artifacts/``, and to the API and worker tests in
+``tests/unit/`` and ``tests/integration/``. No fixture here is ``autouse``:
+each one runs only for the tests that request it by name.
 
 The report builders return valid objects by default. Each test passes only the
 fields it changes, so the intent of the test stays visible at the call site.
 """
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -21,6 +23,14 @@ from mlops_workflows.artifacts.report.execution_report import (
     InferenceCheck,
     ModelIdentity,
     PipelineRun,
+)
+from mlops_workflows.repositories.json_file_execution_repository import (
+    JsonFileExecutionRepository,
+)
+from mlops_workflows.repositories.pipeline_record import PipelineRecord
+from mlops_workflows.repositories.pipeline_repository import (
+    PipelineNotFoundError,
+    PipelineRepository,
 )
 
 HASH = "a" * 64
@@ -180,3 +190,55 @@ def detections() -> list[Detection]:
         Detection(cls="WBC", conf=0.95, box=[10, 20, 100, 200]),
         Detection(cls="RBC", conf=None, box=[30.5, 40, 150, 250.25]),
     ]
+
+
+class InMemoryPipelineRepository(PipelineRepository):
+    """Keep pipeline registrations in a dictionary (test stand-in for Mongo)."""
+
+    def __init__(self):
+        self.records: dict[str, PipelineRecord] = {}
+
+    def create(self, record: PipelineRecord) -> None:
+        if record.pipeline_id in self.records:
+            raise FileExistsError(record.pipeline_id)
+        self.records[record.pipeline_id] = record
+
+    def get(self, pipeline_id: str) -> PipelineRecord:
+        try:
+            return self.records[pipeline_id]
+        except KeyError:
+            raise PipelineNotFoundError(f"Pipeline not found: {pipeline_id}") from None
+
+    def list(self) -> tuple[PipelineRecord, ...]:
+        return tuple(self.records[key] for key in sorted(self.records))
+
+    def update(self, record: PipelineRecord) -> None:
+        self.get(record.pipeline_id)
+        self.records[record.pipeline_id] = record
+
+
+@dataclass
+class LocalApi:
+    """The API in process: its HTTP client and the repositories behind it."""
+
+    client: object
+    pipelines: InMemoryPipelineRepository
+    executions: JsonFileExecutionRepository
+
+
+@pytest.fixture
+def local_api(tmp_path) -> LocalApi:
+    """Serve the API in process over in-memory pipelines and JSON executions.
+
+    ``client`` is FastAPI's ``TestClient``, an ``httpx.Client``: the workers'
+    HTTP repositories use it as they would use a client to a running API.
+    """
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from api.app import create_app
+
+    pipelines = InMemoryPipelineRepository()
+    executions = JsonFileExecutionRepository(tmp_path / "executions")
+    client = TestClient(create_app(pipelines, executions))
+    return LocalApi(client, pipelines, executions)

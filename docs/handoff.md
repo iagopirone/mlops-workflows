@@ -17,7 +17,7 @@ sources:
   title: Código, testes e execuções locais
 ---
 
-# Handoff — última atualização: 10/12/2026
+# Handoff — última atualização: 15/12/2026
 
 > Leia este arquivo primeiro. Depois: [status](references/status.md), [log](log.md), as [invariantes](references/invariants.md) e a página técnica da tarefa em curso (índice em [index](index.md)). Regras da documentação: `docs/CLAUDE.md` e [diretrizes OKF](references/okf-guidelines.md). **Modo de trabalho: planejar → executar → validar → documentar, com aprovação do usuário antes de executar.** **O código é a fonte de verdade**; se divergir deste texto, confie no código e corrija este arquivo.
 
@@ -55,7 +55,13 @@ Workflow modular de inferência de ML em Python, com componentes intercambiávei
   - o `StepSelector`, o `InvalidExecutionStateError` e o `ComponentExecutor` foram **removidos** (o [ADR 013](adr/013-step-selection.md) foi substituído).
   - Veja [WorkflowRunner e execução das etapas](references/workflow-runner.md).
 
-## 3. Estado do Git (10/12/2026)
+## 3. Estado do Git (14/12/2026)
+
+- **Branch atual: `feature/dois-workers-api`**, criada em 14/12/2026 a partir da `feature/worker` (`323e75d`, PR #20), com autorização (plano aprovado).
+- **15/12/2026:** o trabalho dos ADRs 022 e 023 foi commitado, enviado ao `origin` e aberto como PR empilhado sobre o #20, com autorização. Confira o hash com `git log -1` e o número com `gh pr list`.
+- A alteração do usuário no `CLAUDE.md`, anterior à branch, ficou **fora do commit**, sem ser descartada (continua como alteração local).
+
+Estado em 10/12/2026:
 
 - **Branch atual: `feature/definicao-execucao`**, criada em 10/12/2026 a partir da `feature/evento-entrada` (`ae96e4d`), com autorização. Contém os itens 6, 8 e 7 do roteiro (ADRs 017–019), **sem commit e sem push**. `docs/handoff.md` e `docs/log.md` já tinham alterações de 09/12/2026 não commitadas antes desta tarefa.
 - Os arquivos não versionados da raiz (`.bashrc`, `.mcp.json`, `.vscode` etc.) são marcadores do sandbox: não adicionar ao Git.
@@ -168,6 +174,21 @@ Estado anterior (19/11/2026):
   - separar a pesquisa do MIRAGE e a revisão do parser em relatórios (opcional, ver [plano da reorganização](plans/2026-11-18-plan-docs-restructure.md)).
 
 ## 6. Última tarefa executada
+
+**15/12/2026 — verificação com serviços reais (sem commit), mesma branch:** `real_mongo` **5 passed** (`mongo:8`); teste manual de ponta a ponta com MongoDB, RabbitMQ, os dois workers e o YOLO real → `succeeded`, 17 detecções (15 RBC, 1 WBC, 1 Platelets). O exemplo de cadastro da [API](references/api.md#comandos) trocava os rótulos (`class_names` fora da ordem do modelo) e foi corrigido. Depois, a pedido do usuário: o `YoloDetector` recusa `class_names` diferente dos metadados ([ADR 023](adr/023-yolo-class-names-checked-against-metadata.md)); 643 passed + 12 skipped; 3 `real_model` passed. As evidências estão em `outputs/e2e/2026-12-15-two-workers-manual/` (fora do Git), e o banco `mlops_workflows_e2e` foi removido. A revisão da branch deixou 5 propostas no [log](log.md#2026-12-15). Antes do commit, por decisão do usuário:
+- feitas as propostas 1 (teste dos mapas) e 2 (endpoints `def`);
+- as propostas 3 a 5 ficaram como limitações;
+- acrescentado o teste do Worker 2 com `class_names` errado.
+
+Resultado: 645 passed + 12 skipped; `real_mongo` 5, `real_broker` 4 e `real_model` 3 passed; teste manual repetido OK. Commit, push e PR empilhado sobre o #20 foram autorizados se tudo passasse. A alteração do `CLAUDE.md` fica fora do commit.
+
+**14/12/2026 — CONCLUÍDO (não commitado), branch `feature/dois-workers-api`:** nova arquitetura do líder ([ADR 022](adr/022-two-workers-crud-api.md), [plano](plans/2026-12-14-plan-two-workers-api.md), [log](log.md#2026-12-14)).
+
+- Worker 1 (preparação): evento da fila `events` → cadastro pela API → registro `queued` → `execution_id` na fila `executions`, com confirmação.
+- Worker 2 (execução): o `ExecutionHandler` de antes, com o builder criado da cópia da configuração e sem fila de resultados.
+- API FastAPI só de CRUD (`api/`); repositórios MongoDB; workers acessam os dados só pela API (`HttpExecutionRepository`).
+- `domain.py`, `InMemoryPipelineRepository`, catálogo local, `ResultPublisher` e `worker/__main__.py` removidos; `PipelineRepository` agora guarda o cadastro (`PipelineRecord`).
+- Validação: 634 passed + 11 skipped; experimentos 332 + 1 skipped; 4 `real_broker` passed (RabbitMQ 4.4.1); Ruff com `worker` e `api` OK; **`real_mongo` não executado** (sem MongoDB).
 
 **10/12/2026 — CONCLUÍDO (não commitado), branch `feature/definicao-execucao` (criada da `feature/evento-entrada`, `ae96e4d`, com autorização):** itens 6, 8 e 7 do roteiro de melhorias aprovado pelo usuário ([log](log.md#2026-12-10)).
 
@@ -304,7 +325,13 @@ Veja o [log](log.md) para o histórico completo.
 - **Validador da documentação:** não é parser YAML completo (lê só os campos que verifica); a conformidade com o `okf-lint.py` oficial **não foi verificada** (ferramenta ausente nesta máquina).
 - **Formatação:** o `ruff format --check` (via `ruff_files`, veja `CLAUDE.md`) também verifica blocos de código Python dentro dos `.md`. Escreva exemplos já formatados.
 - `examples/demo_detection.py` desenha as caixas por conta própria, repetindo o que o visualizador faz. Não foi alterado.
-- `domain.py` contém só o esqueleto `PipelineSelector` (com `NotImplementedError`) e a interface `PipelineRepository`, que desde 10/12/2026 devolve um `PipelineBuilder`. O `Event` fica em `mlops_workflows/event/` e é consumido por `Execution` e `PipelineBuilder`.
+- `domain.py` foi removido em 14/12/2026. O `PipelineRepository` (cadastro) está em `mlops_workflows/repositories/`, e o `Event` em `mlops_workflows/event/`.
+- **ADR 023 (15/12/2026):** a API aceita um cadastro com `class_names` errado (201); o erro só aparece na execução, que termina `failed`.
+- **Limitações do ADR 022 (14/12/2026):**
+  - um registro pode ficar `queued` sem publicação se o Worker 1 cair entre as duas operações;
+  - a perda da resposta do `try_start` deixa a execução `running`;
+  - o modelo ONNX é carregado a cada execução;
+  - a API não tem autenticação.
 - **Limitações do ADR 016** (situação em 10/12/2026):
   - a conferência das saídas acontece depois da escrita; agora só pega um componente que grava fora do que declara;
   - não há *rollback* depois de uma falha, e o diretório de uma `Execution` que falhou não é limpo;
@@ -322,7 +349,14 @@ Veja o [log](log.md) para o histórico completo.
 
 ## 9. Próxima ação concreta
 
-**Agora (11/12/2026):** Worker implementado na `feature/worker` (criada a partir da `feature/definicao-execucao` em `6a389c0`), com commit, push e PR empilhado sobre o #19 autorizados em 11/12/2026, e comentário com o link do PR na VISRES-310 (status no Jira não alterado); ADRs 020 e 021 e [worker](references/worker.md). Testes: 596 passed, 3 skipped. Próximos passos, com autorização:
+**Agora (14/12/2026):** os dois workers, a API CRUD e o MongoDB estão implementados na `feature/dois-workers-api` (criada a partir da `feature/worker`, `323e75d`), **sem commit** ([ADR 022](adr/022-two-workers-crud-api.md), [worker](references/worker.md), [API](references/api.md)). Testes: 634 passed + 11 skipped; 4 `real_broker` passed; **15/12/2026:** 5 `real_mongo` passed e teste manual de ponta a ponta com o YOLO real OK. Próximos passos, com autorização:
+1. ~~MongoDB real, teste manual, conferência de `class_names` e propostas 1 e 2~~ feitos em 15/12/2026. Viraram limitações registradas: o 409 para qualquer `ValueError`, o `PreparationHandler` dependendo de classe concreta e a importação do `onnxruntime` pela API;
+2. commit, push e PR empilhado sobre o #20 (autorizados em 15/12/2026); depois, revisão do PR. Nenhum merge sem autorização;
+3. a VISRES-376 (API) e a VISRES-306 (Banco) ficam cobertas por esta branch; status no Jira não alterado.
+
+A alteração do usuário no `CLAUDE.md` (pré-existente, não commitada) veio junto para a branch nova, sem ser tocada.
+
+**Antes (11/12/2026):** Worker implementado na `feature/worker` (criada a partir da `feature/definicao-execucao` em `6a389c0`), com commit, push e PR empilhado sobre o #19 autorizados em 11/12/2026, e comentário com o link do PR na VISRES-310 (status no Jira não alterado); ADRs 020 e 021 e [worker](references/worker.md). Testes: 596 passed, 3 skipped. Próximos passos, com autorização:
 1. revisão do PR da `feature/worker` (nenhum merge sem autorização);
 2. ~~rodar o teste `real_broker`~~ feito em 11/12/2026: RabbitMQ 4.4.1 em Docker (contêiner `rabbitmq`, reinicia sozinho), 3 testes `real_broker` aprovados e `x-delivery-limit: 3` medido em 4 entregas. Para rodar de novo, é preciso sair do sandbox, com autorização. Migrar do `BlockingConnection` (obsoleto) para `pika.Connection` fica como tarefa futura;
 3. depois, a tarefa do Banco de Dados (VISRES-306), implementando as mesmas interfaces com MongoDB.

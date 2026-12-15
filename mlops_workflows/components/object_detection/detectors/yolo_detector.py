@@ -57,34 +57,24 @@ class YoloDetector(ObjectDetector):
         self.input_height = height
         self.input_width = width
 
-        if config.class_names is not None:
-            names = config.class_names
-        else:
-            metadata = self.session.get_modelmeta().custom_metadata_map
-            raw_names = metadata.get("names")
+        metadata_names = self._read_metadata_class_names()
 
-            if raw_names is None:
+        if config.class_names is None:
+            if metadata_names is None:
                 raise ValueError(
                     "Model metadata does not contain class names. "
                     "Provide class_names in the configuration."
                 )
-
-            try:
-                parsed_names = ast.literal_eval(raw_names)
-            except (ValueError, SyntaxError) as error:
-                raise ValueError("Invalid class names metadata.") from error
-
-            if isinstance(parsed_names, dict):
-                if set(parsed_names) != set(range(len(parsed_names))):
-                    raise ValueError("Class IDs must be consecutive from zero.")
-
-                names = [parsed_names[i] for i in range(len(parsed_names))]
-
-            elif isinstance(parsed_names, (list, tuple)):
-                names = list(parsed_names)
-
-            else:
-                raise ValueError("Invalid class names metadata.")
+            names = metadata_names
+        else:
+            names = config.class_names
+            # The class ID is an index into the names, so a different order
+            # would silently relabel every detection.
+            if metadata_names is not None and names != metadata_names:
+                raise ValueError(
+                    f"class_names {names} do not match the model metadata "
+                    f"{metadata_names}: names and order must be the same."
+                )
 
         if not names or any(
             not isinstance(name, str) or not name.strip() for name in names
@@ -92,6 +82,34 @@ class YoloDetector(ObjectDetector):
             raise ValueError("Class names must be nonempty strings.")
 
         self.class_names = tuple(names)
+
+    def _read_metadata_class_names(self) -> list | None:
+        """Return the class names in the model metadata, ordered by class ID.
+
+        Return ``None`` when the metadata has no ``names`` entry; raise
+        ``ValueError`` when it has one that cannot be read.
+        """
+        metadata = self.session.get_modelmeta().custom_metadata_map
+        raw_names = metadata.get("names")
+
+        if raw_names is None:
+            return None
+
+        try:
+            parsed_names = ast.literal_eval(raw_names)
+        except (ValueError, SyntaxError) as error:
+            raise ValueError("Invalid class names metadata.") from error
+
+        if isinstance(parsed_names, dict):
+            if set(parsed_names) != set(range(len(parsed_names))):
+                raise ValueError("Class IDs must be consecutive from zero.")
+
+            return [parsed_names[i] for i in range(len(parsed_names))]
+
+        if isinstance(parsed_names, (list, tuple)):
+            return list(parsed_names)
+
+        raise ValueError("Invalid class names metadata.")
 
     def _preprocess(
         self,

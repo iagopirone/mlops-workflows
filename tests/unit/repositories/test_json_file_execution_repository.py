@@ -128,12 +128,30 @@ def test_mark_failed_keeps_the_error(repository):
     assert record.error == "RuntimeError: boom"
 
 
-def test_finishing_requires_a_running_execution(repository):
+def test_success_requires_a_running_execution(repository):
     """Refuse to finish an execution that never started."""
     repository.create(make_record())
 
     with pytest.raises(ValueError, match="not running"):
-        repository.mark_failed("exec01", "boom")
+        repository.mark_succeeded("exec01", ())
+
+
+def test_a_queued_execution_can_fail(repository):
+    """Let the preparation worker fail a request it could not publish."""
+    repository.create(make_record())
+
+    repository.mark_failed("exec01", "not published")
+
+    assert repository.get("exec01").status is ExecutionStatus.FAILED
+
+
+def test_a_finished_execution_cannot_fail(repository):
+    """Never rewrite the end of an execution."""
+    repository.create(make_record())
+    repository.mark_failed("exec01", "boom")
+
+    with pytest.raises(ValueError, match="not queued or running"):
+        repository.mark_failed("exec01", "again")
 
 
 def test_the_pipeline_config_copy_is_kept(repository):

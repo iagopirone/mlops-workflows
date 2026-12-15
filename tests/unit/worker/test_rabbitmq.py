@@ -7,16 +7,17 @@ pika = pytest.importorskip("pika")
 from worker.outcome import Outcome
 from worker.rabbitmq import (
     RabbitMqConsumer,
+    RabbitMqExecutionPublisher,
     RabbitMqSettings,
-    declare_topology,
-    decode_message,
+    declare_work_queue,
     settle,
 )
 
 
 class FakeChannel:
-    def __init__(self, is_open: bool = True):
+    def __init__(self, is_open: bool = True, publish_error: Exception | None = None):
         self.is_open = is_open
+        self.publish_error = publish_error
         self.calls: list[tuple] = []
 
     def basic_ack(self, delivery_tag):
@@ -28,22 +29,17 @@ class FakeChannel:
     def queue_declare(self, queue, durable, arguments):
         self.calls.append(("declare", queue, durable, arguments))
 
+    def basic_publish(self, exchange, routing_key, body, properties, mandatory):
+        if self.publish_error is not None:
+            raise self.publish_error
+        self.calls.append(("publish", routing_key, body, mandatory))
+
 
 class ImmediateConnection:
     """Run thread-safe callbacks at once, as the connection thread would."""
 
     def add_callback_threadsafe(self, callback):
         callback()
-
-
-class StubHandler:
-    def __init__(self, outcome: Outcome):
-        self.outcome = outcome
-        self.handled: list[str] = []
-
-    def handle(self, execution_id: str) -> Outcome:
-        self.handled.append(execution_id)
-        return self.outcome
 
 
 @pytest.mark.parametrize(
@@ -72,69 +68,85 @@ def test_settle_does_nothing_on_a_closed_channel():
     assert channel.calls == []
 
 
-def test_decode_message_reads_the_execution_id():
-    assert decode_message(b'{"execution_id": "exec01"}') == "exec01"
-
-
-@pytest.mark.parametrize(
-    "body",
-    [
-        b"exec01",
-        b"\xff\xfe",
-        b'{"execution_id": "../x"}',
-        b'{"execution_id": "exec01", "event": {}}',
-    ],
-)
-def test_decode_message_refuses_invalid_bodies(body):
-    """Refuse bodies that are not a valid execution message."""
-    assert decode_message(body) is None
-
-
-def test_declare_topology_dead_letters_to_its_queue():
+def test_declare_work_queue_dead_letters_to_its_own_queue():
     """Declare quorum queues with the delivery limit and dead-letter target."""
     channel = FakeChannel()
 
-    declare_topology(channel, RabbitMqSettings())
+    declare_work_queue(channel, "events", 3)
 
-    requests = [call for call in channel.calls if call[1] == "executions"]
-    assert requests == [
+    assert channel.calls == [
+        ("declare", "events.dead-letter", True, {"x-queue-type": "quorum"}),
         (
             "declare",
-            "executions",
+            "events",
             True,
             {
                 "x-queue-type": "quorum",
                 "x-delivery-limit": 3,
                 "x-dead-letter-exchange": "",
-                "x-dead-letter-routing-key": "executions.dead-letter",
+                "x-dead-letter-routing-key": "events.dead-letter",
             },
-        )
+        ),
     ]
 
 
-def test_work_handles_a_valid_message_and_settles_it():
-    """Pass the execution id to the handler and settle by its outcome."""
+def test_the_two_work_queues_have_their_default_names():
+    settings = RabbitMqSettings()
+
+    assert (settings.event_queue, settings.execution_queue) == ("events", "executions")
+
+
+def test_work_passes_the_body_to_the_handler_and_settles_it():
+    """Settle by the outcome the handler returns."""
     channel = FakeChannel()
-    handler = StubHandler(Outcome.RETRY)
-    consumer = RabbitMqConsumer(
-        ImmediateConnection(), channel, handler, RabbitMqSettings()
-    )
+    bodies: list[bytes] = []
 
-    consumer.work(3, b'{"execution_id": "exec01"}')
+    def handle(body: bytes) -> Outcome:
+        bodies.append(body)
+        return Outcome.RETRY
 
-    assert handler.handled == ["exec01"]
+    consumer = RabbitMqConsumer(ImmediateConnection(), channel, "events", handle)
+
+    consumer.work(3, b"body")
+
+    assert bodies == [b"body"]
     assert channel.calls == [("reject", 3, True)]
 
 
-def test_work_dead_letters_an_invalid_message_without_handling_it():
-    """Never retry a message that cannot be read."""
+def test_work_dead_letters_when_the_handler_raises():
+    """Never leave a message unsettled because of a handler bug."""
     channel = FakeChannel()
-    handler = StubHandler(Outcome.ACK)
-    consumer = RabbitMqConsumer(
-        ImmediateConnection(), channel, handler, RabbitMqSettings()
+
+    def handle(body: bytes) -> Outcome:
+        raise RuntimeError("bug")
+
+    consumer = RabbitMqConsumer(ImmediateConnection(), channel, "events", handle)
+
+    consumer.work(3, b"body")
+
+    assert channel.calls == [("reject", 3, False)]
+
+
+def test_publisher_sends_the_execution_message_as_mandatory():
+    """Publish only the id, asking the broker to refuse unroutable messages."""
+    channel = FakeChannel()
+    publisher = RabbitMqExecutionPublisher(
+        ImmediateConnection(), channel, RabbitMqSettings()
     )
 
-    consumer.work(3, b"not json")
+    publisher.publish("exec01")
 
-    assert handler.handled == []
-    assert channel.calls == [("reject", 3, False)]
+    assert channel.calls == [
+        ("publish", "executions", b'{"execution_id":"exec01"}', True)
+    ]
+
+
+def test_publisher_raises_what_the_channel_raised():
+    """Let an unconfirmed publish reach the handler, which retries."""
+    channel = FakeChannel(publish_error=pika.exceptions.UnroutableError([]))
+    publisher = RabbitMqExecutionPublisher(
+        ImmediateConnection(), channel, RabbitMqSettings()
+    )
+
+    with pytest.raises(pika.exceptions.UnroutableError):
+        publisher.publish("exec01")

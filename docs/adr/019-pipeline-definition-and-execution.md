@@ -83,3 +83,13 @@ WorkflowRunner().run(pipeline)
 - **Suíte principal:** 535 passed + 2 skipped. São 25 testes novos: 15 de `Execution`, 7 de `PipelineBuilder` e 3 de integração do fluxo completo `Event` → `Execution` → builder → `WorkflowRunner` com `FakeDetector` (inclusive duas execuções do mesmo builder sem sobrescrita).
 - **Experimentos:** 332 passed + 1 skipped.
 - **Ruff:** `check` e `format --check` sem problemas, inclusive em `experiments/`.
+
+## Atualização de 14/12/2026 (ADR 022)
+
+O item "`PipelineRepository.get_by_id()` devolve um `PipelineBuilder`" foi **substituído**:
+
+- o worker de execução cria o builder a partir da cópia da configuração gravada em cada execução;
+- o `PipelineRepository` passou a guardar o cadastro (`PipelineRecord`: `pipeline_id`, `config`, `active`) e foi para `mlops_workflows/repositories/pipeline_repository.py`, com o `PipelineNotFoundError`;
+- `domain.py` foi removido.
+
+`Execution` e `PipelineBuilder` não mudaram. Veja o [ADR 022](022-two-workers-crud-api.md).

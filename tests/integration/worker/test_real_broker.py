@@ -1,53 +1,44 @@
-"""Run one execution through a real RabbitMQ (skipped by default).
+"""Run events through a real RabbitMQ (skipped by default).
 
 Needs a running broker and its URL in ``RABBITMQ_URL``; only the presence of
-the variable is checked here. Queue names are unique per run.
+the variable is checked here. Queue names are unique per run. The API runs
+in process over local repositories; both workers share one connection.
 """
 
-import json
 import os
 import threading
 import time
-from datetime import UTC, datetime
 from uuid import uuid4
 
 import numpy as np
 import pytest
 
 pika = pytest.importorskip("pika")
+pytest.importorskip("httpx")
 
 from mlops_workflows.artifacts.detection.detection import Detection
 from mlops_workflows.artifacts.image.image_content import ImageContent
-from mlops_workflows.artifacts.image.image_reference import (
-    ImageReference,
-)
+from mlops_workflows.artifacts.image.image_reference import ImageReference
 from mlops_workflows.components.object_detection.object_detector import (
     ObjectDetector,
 )
 from mlops_workflows.event.event import Event
 from mlops_workflows.event.serialized_event import SerializedEvent
-from mlops_workflows.execution.execution_message import (
-    ExecutionMessage,
-)
-from mlops_workflows.pipelines.blood_cells import (
-    BloodCellsPipelineBuilder,
-)
-from mlops_workflows.repositories.execution_record import (
-    ExecutionRecord,
-)
-from mlops_workflows.repositories.in_memory_pipeline_repository import (
-    InMemoryPipelineRepository,
-)
-from mlops_workflows.repositories.json_file_execution_repository import (
-    JsonFileExecutionRepository,
-)
+from mlops_workflows.execution.execution_message import ExecutionMessage
+from mlops_workflows.pipelines.blood_cells import BloodCellsPipelineBuilder
+from mlops_workflows.repositories.execution_record import ExecutionStatus
+from mlops_workflows.repositories.pipeline_record import PipelineRecord
+from worker.api_client import HttpExecutionRepository, HttpPipelineRepository
 from worker.execution_handler import ExecutionHandler
 from worker.outcome import Outcome
+from worker.pipeline_factory import create_builder
+from worker.preparation_handler import PreparationHandler
 from worker.rabbitmq import (
     RabbitMqConsumer,
-    RabbitMqResultPublisher,
+    RabbitMqExecutionPublisher,
     RabbitMqSettings,
-    declare_topology,
+    dead_letter_queue,
+    declare_work_queue,
     publish_json,
     settle,
 )
@@ -65,82 +56,95 @@ class OneCellDetector(ObjectDetector):
         return [Detection(cls="RBC", conf=0.9, box=[2.0, 2.0, 20.0, 20.0])]
 
 
-def test_message_runs_and_publishes_the_result(tmp_path):
-    suffix = uuid4().hex[:8]
-    settings = RabbitMqSettings(
-        url=os.environ["RABBITMQ_URL"],
-        queue=f"test-executions-{suffix}",
-        dead_letter_queue=f"test-executions-dead-{suffix}",
-        result_queue=f"test-results-{suffix}",
-    )
-    image = ImageReference(name="image", location=str(tmp_path / "in.png"))
-    ImageContent(data=np.zeros((32, 32, 3), dtype=np.uint8)).dematerialize(image)
-    repository = JsonFileExecutionRepository(tmp_path / "executions")
-    event = Event(
-        pipeline_id="blood-cells", sensor_data=image, shop_id="s", sensor_id="c"
-    )
-    repository.create(
-        ExecutionRecord(
-            execution_id="exec01",
-            event=SerializedEvent.from_event(event),
-            created_at=datetime.now(UTC),
-        )
-    )
-
-    connection = pika.BlockingConnection(pika.URLParameters(settings.url))
-    channel = connection.channel()
-    try:
-        declare_topology(channel, settings)
-        handler = ExecutionHandler(
-            InMemoryPipelineRepository((BloodCellsPipelineBuilder(OneCellDetector()),)),
-            repository,
-            RabbitMqResultPublisher(connection, channel, settings),
-            tmp_path / "outputs",
-        )
-        consumer = RabbitMqConsumer(connection, channel, handler, settings)
-        publish_json(
-            channel,
-            settings.queue,
-            ExecutionMessage(execution_id="exec01").model_dump_json(),
-        )
-        # Safety net: stop consuming if no result arrives.
-        timeout = threading.Timer(
-            20, lambda: connection.add_callback_threadsafe(channel.stop_consuming)
-        )
-        timeout.start()
-
-        result: dict = {}
-
-        def on_result(ch, method, properties, body):
-            result.update(json.loads(body))
-            ch.basic_ack(method.delivery_tag)
-            ch.stop_consuming()
-
-        channel.basic_consume(settings.result_queue, on_result)
-        consumer.run()
-
-        timeout.cancel()
-
-        assert result["execution_id"] == "exec01"
-        assert result["status"] == "succeeded"
-    finally:
-        for queue in (
-            settings.queue,
-            settings.dead_letter_queue,
-            settings.result_queue,
-        ):
-            channel.queue_delete(queue)
-        connection.close()
-
-
 def unique_settings() -> RabbitMqSettings:
     suffix = uuid4().hex[:8]
     return RabbitMqSettings(
         url=os.environ["RABBITMQ_URL"],
-        queue=f"test-executions-{suffix}",
-        dead_letter_queue=f"test-executions-dead-{suffix}",
-        result_queue=f"test-results-{suffix}",
+        event_queue=f"test-events-{suffix}",
+        execution_queue=f"test-executions-{suffix}",
     )
+
+
+def delete_queues(channel, *queues: str) -> None:
+    for queue in queues:
+        channel.queue_delete(queue)
+        channel.queue_delete(dead_letter_queue(queue))
+
+
+def test_an_event_runs_through_both_queues(local_api, tmp_path):
+    """Event → events → Worker 1 → executions → Worker 2 → succeeded record."""
+    settings = unique_settings()
+    local_api.pipelines.create(
+        PipelineRecord(
+            pipeline_id="blood-cells",
+            config={"detector": {"model_path": "/models/best.onnx"}},
+        )
+    )
+    image = ImageReference(name="image", location=str(tmp_path / "in.png"))
+    ImageContent(data=np.zeros((32, 32, 3), dtype=np.uint8)).dematerialize(image)
+    event = Event(
+        pipeline_id="blood-cells", sensor_data=image, shop_id="s", sensor_id="c"
+    )
+
+    connection = pika.BlockingConnection(pika.URLParameters(settings.url))
+    channel = connection.channel()
+    channel.confirm_delivery()
+    executed: list[str] = []
+    try:
+        declare_work_queue(channel, settings.event_queue, settings.delivery_limit)
+        declare_work_queue(channel, settings.execution_queue, settings.delivery_limit)
+        preparation = PreparationHandler(
+            HttpPipelineRepository(local_api.client),
+            HttpExecutionRepository(local_api.client),
+            RabbitMqExecutionPublisher(connection, channel, settings),
+        )
+        execution = ExecutionHandler(
+            HttpExecutionRepository(local_api.client),
+            tmp_path / "outputs",
+            lambda pipeline_id, config: create_builder(
+                pipeline_id,
+                config,
+                {"blood-cells": lambda c: BloodCellsPipelineBuilder(OneCellDetector())},
+            ),
+        )
+
+        def execute(body: bytes) -> Outcome:
+            outcome = execution.handle_message(body)
+            executed.append(ExecutionMessage.model_validate_json(body).execution_id)
+            # Stop after this message is settled (callbacks run in order).
+            connection.add_callback_threadsafe(
+                lambda: connection.add_callback_threadsafe(channel.stop_consuming)
+            )
+            return outcome
+
+        RabbitMqConsumer(
+            connection, channel, settings.event_queue, preparation.handle
+        ).subscribe()
+        RabbitMqConsumer(
+            connection, channel, settings.execution_queue, execute
+        ).subscribe()
+        publish_json(
+            channel,
+            settings.event_queue,
+            SerializedEvent.from_event(event).model_dump_json(),
+        )
+        # Safety net: stop consuming if nothing arrives.
+        timeout = threading.Timer(
+            30, lambda: connection.add_callback_threadsafe(channel.stop_consuming)
+        )
+        timeout.start()
+        channel.start_consuming()
+        timeout.cancel()
+
+        assert len(executed) == 1
+        record = local_api.executions.get(executed[0])
+        assert record.status is ExecutionStatus.SUCCEEDED
+        for queue in (settings.event_queue, settings.execution_queue):
+            declared = channel.queue_declare(queue, passive=True)
+            assert declared.method.message_count == 0
+    finally:
+        delete_queues(channel, settings.event_queue, settings.execution_queue)
+        connection.close()
 
 
 def count_deliveries(outcome: Outcome) -> tuple[int, int]:
@@ -150,20 +154,19 @@ def count_deliveries(outcome: Outcome) -> tuple[int, int]:
     the dead-letter queue.
     """
     settings = unique_settings()
+    queue = settings.execution_queue
     connection = pika.BlockingConnection(pika.URLParameters(settings.url))
     channel = connection.channel()
     try:
-        declare_topology(channel, settings)
+        declare_work_queue(channel, queue, settings.delivery_limit)
         publish_json(
-            channel,
-            settings.queue,
-            ExecutionMessage(execution_id="exec01").model_dump_json(),
+            channel, queue, ExecutionMessage(execution_id="exec01").model_dump_json()
         )
         deliveries = 0
         while deliveries < 10:
             method = None
             for _ in range(10):
-                method, _, _ = channel.basic_get(settings.queue)
+                method, _, _ = channel.basic_get(queue)
                 if method is not None:
                     break
                 time.sleep(0.1)
@@ -173,16 +176,11 @@ def count_deliveries(outcome: Outcome) -> tuple[int, int]:
             settle(channel, method.delivery_tag, outcome)
         time.sleep(0.5)
         dead = channel.queue_declare(
-            settings.dead_letter_queue, passive=True
+            dead_letter_queue(queue), passive=True
         ).method.message_count
         return deliveries, dead
     finally:
-        for queue in (
-            settings.queue,
-            settings.dead_letter_queue,
-            settings.result_queue,
-        ):
-            channel.queue_delete(queue)
+        delete_queues(channel, queue)
         connection.close()
 
 
@@ -194,3 +192,16 @@ def test_retry_allows_three_redeliveries_then_dead_letters():
 def test_dead_letter_moves_the_message_at_once():
     """Dead-letter on the first delivery, without retrying."""
     assert count_deliveries(Outcome.DEAD_LETTER) == (1, 1)
+
+
+def test_an_unroutable_request_is_refused_in_confirm_mode():
+    """Raise instead of losing a request published to a missing queue."""
+    settings = unique_settings()
+    connection = pika.BlockingConnection(pika.URLParameters(settings.url))
+    channel = connection.channel()
+    channel.confirm_delivery()
+    try:
+        with pytest.raises(pika.exceptions.UnroutableError):
+            publish_json(channel, f"missing-{uuid4().hex}", "{}")
+    finally:
+        connection.close()
