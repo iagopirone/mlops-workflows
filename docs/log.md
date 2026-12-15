@@ -2,6 +2,17 @@
 
 Entradas da mais recente para a mais antiga. Datas absolutas. Formato e regras em [diretrizes OKF](references/okf-guidelines.md#log).
 
+## 2026-12-15
+
+**PR #14: `rc` integrada na `docs/playbook-experimentos`** (apontado pelo Leonardo na revisão; plano aprovado pelo usuário; sem rebase nem force push)
+
+- **Conflito:** o PR nasceu de `6b50b34`, antes de os PRs #6 a #13 entrarem na `rc`. Os dois lados reescreveram `handoff.md`, `log.md`, `references/status.md` e `references/provenance.md`.
+- **Resolução:**
+  - nos quatro arquivos, valeu a versão da `rc`, com as contribuições do PR reaplicadas: entradas de 01/12/2026 no log, duas linhas no status, a menção na proveniência e, no handoff, o `.gitignore` e a pendência de revisar o playbook;
+  - o aviso do playbook de que só `experiments/mirage/` tinha código foi atualizado, porque a `rc` versiona os quatro experimentos;
+  - o resto do playbook não mudou.
+- O merge foi feito numa worktree separada, para não mexer na cópia de trabalho principal.
+
 ## 2026-12-01
 
 **VISRES-308 — `StepSelector` versionado em PR empilhado sobre o #12** (autorizado pelo usuário; nenhum merge)
@@ -37,6 +48,33 @@ Entradas da mais recente para a mais antiga. Datas absolutas. Formato e regras e
 - **Testes:** `tests/unit/pipeline/` com 43 passed. Suíte principal no estado do PR #12: **400 passed, 1 skipped**. Sem modelos reais.
 - **Documentação:** ADRs 014 e 015; seções de atualização no ADR 012 e nota no ADR 001, sem apagar o texto anterior; notas de divergência nos diagramas do ADR 001, sem alterar o Mermaid; `pipeline.md`, `contracts.md` (`Step`/`Pipeline`), invariantes (I6), `test-suite.md`, `status.md`, `provenance.md`, `repository-structure.md`, índices e handoff.
 - **Fora deste PR:** o `StepSelector` (VISRES-308) vem num PR empilhado sobre o #12.
+
+**`.gitignore` para qualquer dado pesado** (decisão do usuário; PR #14)
+
+- O `.gitignore` da raiz passou a ignorar `experiments/*/{models,bin,data,inputs}/` e `*.onnx`, `*.gguf`, `*.safetensors`, `*.pt`, `*.pth`, `*.ckpt`, `*.tar.gz` e `*.zip`, para qualquer experimento atual ou futuro.
+- Verificado na época: nenhum arquivo versionado em `main`, `feature/experimentos-e2e` ou `feature/experimentos-florence-qwen` casava com os padrões novos (`git check-ignore --no-index`). Em 15/12/2026, a mesma conferência foi repetida sobre a `rc` (veja abaixo, em 2026-12-15).
+- Atualizados: [criar um experimento](playbooks/create-experiment.md) (seção do Git e checklist), [status](references/status.md) e `handoff.md`.
+
+**Playbook "Criar um experimento"** (pedido do usuário; só documentação, nenhum código alterado, nenhum modelo executado; PR #14)
+
+- Novo [criar um experimento](playbooks/create-experiment.md). O ciclo vai da hipótese e do critério de sucesso até a decisão:
+  - plano e aprovação;
+  - pasta e ambiente isolado;
+  - pesos e dados;
+  - execução com teto de memória;
+  - adaptador e saídas;
+  - testes e avaliação;
+  - relatório e documentação.
+
+  O playbook termina com um checklist.
+- Cada item é marcado como **regra** (`CLAUDE.md`, invariante ou ADR), **convenção** (observada nos experimentos MIRAGE, Florence-2, Qwen3-VL e e2e) ou **proposta**. Duas partes são **propostas**, ainda não aprovadas: a seção de decisão (promover, continuar ou descartar) e a definição do critério de sucesso antes de rodar.
+- **Divergências encontradas na branch de origem (`feature/experimento-mirage`), verificadas e não corrigidas:**
+  - o código de `experiments/{florence2,qwen3vl,e2e}/` faltava naquela branch;
+  - o `.gitignore` da raiz não cobria `models/`, `bin/` nem `data/`;
+  - o comando de verificação citava testes de experimentos ausentes.
+
+  As três foram **resolvidas pela integração da `rc`** em 15/12/2026, que versiona esse código e os `.gitignore` de cada experimento.
+- **Divergência ainda em aberto:** a [I11](references/invariants.md) exige o `TextDetectionParser`, mas o Florence-2 e o Qwen3-VL usam adaptadores próprios, sem ADR. Fica para decisão do usuário.
 
 ## 2026-11-30
 
