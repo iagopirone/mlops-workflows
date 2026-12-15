@@ -51,7 +51,7 @@ Atualize `handoff.md` primeiro: é o que garante a retomada.
 
 ```bash
 uv run python scripts/okf_lint.py
-uv run ruff check .
-uv run ruff format --check .
+ruff_files | xargs uv run ruff check            # função ruff_files no CLAUDE.md
+ruff_files | xargs uv run ruff format --check
 uv run python -m pytest -q -rs
 ```

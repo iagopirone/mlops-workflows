@@ -40,13 +40,13 @@ sources:
 ## Comandos
 
 ```bash
-uv run ruff check .
-uv run ruff format --check .
+ruff_files | xargs uv run ruff check            # função ruff_files no CLAUDE.md
+ruff_files | xargs uv run ruff format --check
 uv run ruff format caminho/do/modulo/
 uv run python -m pytest -q
 ```
 
-Use `ruff format --check` na validação final para evitar alterações inesperadas de código. Após formatar, reexecute lint e testes.
+Use `ruff format --check` na validação final para evitar alterações inesperadas de código. Após formatar, reexecute lint e testes. O Ruff não roda mais em `.` porque, sem `.gitignore` em `experiments/` nesta linha de branches, ele acusaria os arquivos de terceiros não versionados de lá (decisão de 27/11/2026). A função `ruff_files` do `CLAUDE.md` lista os arquivos versionados e os novos fora de `experiments/`.
 
 ## Observações verificadas (17/11/2026)
 

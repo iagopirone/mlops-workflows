@@ -28,7 +28,7 @@ Cada item abaixo diz de onde vem:
 - **[convenção]**: padrão observado nos experimentos existentes (verificado no código ou nas páginas técnicas), sem decisão formal. Siga, a menos que haja motivo; se divergir, registre o porquê.
 - **[proposta]**: sugestão deste playbook (01/12/2026), **ainda não aprovada**. Serve de ponto de partida para a decisão do usuário.
 
-> **Atenção (verificado em 01/12/2026):** nesta branch (`feature/experimento-mirage`), só `experiments/mirage/` tem código. Os arquivos `.py`, README e `.gitignore` de `experiments/{florence2,qwen3vl,e2e}/` existem nas branches `feature/experimentos-e2e` e `feature/experimentos-florence-qwen`; aqui só restam pesos, saídas, dados e `__pycache__`. Os caminhos de código citados abaixo desses experimentos foram conferidos com `git ls-tree` e `git show` em `feature/experimentos-e2e`.
+> **Atualização de 15/12/2026:** quando este playbook foi escrito (01/12/2026, na `feature/experimento-mirage`), só `experiments/mirage/` tinha código naquela branch. Desde a integração da `rc` (PR #14), os quatro experimentos (`mirage`, `florence2`, `qwen3vl` e `e2e`) estão versionados, com código, testes, READMEs e `.gitignore`. Os caminhos citados abaixo foram conferidos com `git ls-files` em 15/12/2026. A exceção é `experiments/e2e/data/BCCD_Dataset-d272fb1.SHA256SUMS`: um arquivo local de dados, que fica fora do Git por regra.
 
 ## 1. Hipótese e critério de sucesso
 

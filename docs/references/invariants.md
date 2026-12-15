@@ -26,7 +26,7 @@ Cada regra tem a origem (ADR, decisão no log ou código). Para mudar uma invari
 | I3 | `Component.execute()` devolve `list[ArtifactReference]` com as saídas gravadas | Código (`components/interface.py`) |
 | I4 | Modelos ficam atrás de interfaces injetadas no construtor (`ObjectDetector`, `VisualQuestionAnswerer`); componentes não instanciam modelos | [injeção de dependências](dependency-injection.md) |
 | I5 | Testes automatizados usam simuladores (`Fake*`). Modelos reais só em testes pulados quando não configurados (como o ONNX); **o MIRAGE nunca é carregado em testes** | [suíte de testes](test-suite.md) |
-| I6 | Classes Pydantic dos artefatos usam `strict=True` e `extra="forbid"` | Código |
+| I6 | Classes Pydantic dos artefatos usam `strict=True` e `extra="forbid"`. Desde 01/12/2026, `Step` e `Pipeline` também usam (com `frozen=True`), e os tipos são validados pelo Pydantic, não por `isinstance` | Código; `CLAUDE.md`; [ADR 014](../adr/014-pydantic-pipeline-layer.md) |
 
 ## Dados e detecções
 

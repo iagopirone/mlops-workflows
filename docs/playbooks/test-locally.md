@@ -43,13 +43,13 @@ Para trabalhar em branch específica, faça checkout conscientemente e verifique
 ## Comandos úteis
 
 ```bash
-uv run ruff check .
-uv run ruff format --check .
+ruff_files | xargs uv run ruff check            # função ruff_files: veja "Verificação" no CLAUDE.md
+ruff_files | xargs uv run ruff format --check
 uv run python -m pytest -q
 uv run python -m pytest -q -rs
 ```
 
-`ruff format --check .` também verifica blocos de código Python dentro dos `.md` desta documentação. Escreva os exemplos já formatados.
+O Ruff roda nos arquivos versionados e nos novos fora de `experiments/`, sem os arquivos de terceiros não versionados de `experiments/` (função `ruff_files` no `CLAUDE.md`, decisão de 27/11/2026). O `ruff format --check` também verifica blocos de código Python dentro dos `.md` desta documentação. Escreva os exemplos já formatados.
 
 Agentes devem seguir `CLAUDE.md`, na raiz, e começar a sessão por [handoff](../handoff.md).
 
@@ -104,6 +104,23 @@ uv run python -m pytest -q -rs
 
 Os caminhos são **exemplos**: adaptação à máquina é obrigatória. Última execução verificada (18/11/2026): `277 passed, 1 skipped` sem os caminhos (com o artefato de relatório). Com os caminhos, a última execução foi `253 passed`, antes do artefato. Em 17/11/2026 eram 218 e 217 + 1 skipped; os +35 são os testes do validador. Os testes de `experiments/mirage/tests` rodam à parte: ~~22 passed~~ ~~69 passed~~ **81 passed** desde a validação do nome do checkpoint (18/11/2026); veja [suíte de testes](../references/test-suite.md).
 
+### Conferir o Git antes da entrega
+
+Antes de apresentar uma tarefa, rode e relate:
+
+```bash
+git status --short                 # alterações e arquivos não versionados
+git diff --cached --name-only      # staging: deve estar vazio sem autorização de commit
+git diff --check                   # espaços e marcadores de conflito nos arquivos versionados
+# Arquivos novos não versionados não aparecem no diff; confira cada um (fora de experiments/):
+git ls-files --others --exclude-standard | grep -v '^experiments/' \
+  | while read -r f; do git diff --no-index --check /dev/null "$f"; done
+```
+
+O `git diff --no-index` termina com código 1 quando os arquivos diferem, o que é esperado. Só a saída indica problema.
+
+Separe no relatório os problemas **preexistentes** dos **introduzidos pela tarefa**. Exemplo preexistente: os erros que um `ruff check .` global acusa nos arquivos de terceiros não versionados de `experiments/` (log de 27/11/2026); por isso o Ruff roda com `ruff_files`.
+
 ## Demo
 
 ```bash
@@ -113,4 +130,13 @@ uv run python -m examples.demo_detection \
   --output-dir outputs
 ```
 
-Saídas esperadas da demonstração: JSON de detecções e imagem anotada. Para consumir essas detecções através do novo componente de visualização, ver [demonstração e pipeline](../reports/2026-11-16-yolo-visualization-demo.md).
+Contagem de classes a partir de um JSON de detecções de qualquer fonte (não executa modelo; detalhes em [contagem](../references/component-class-counting.md#exemplo-executável)):
+
+```bash
+uv run python -m examples.demo_class_counting \
+  --detections /caminho/para/detections.json \
+  --classes RBC WBC Platelets \
+  --output-dir outputs/class_counting
+```
+
+Saídas esperadas da demonstração de detecção: JSON de detecções e imagem anotada. Para consumir essas detecções através do novo componente de visualização, ver [demonstração e pipeline](../reports/2026-11-16-yolo-visualization-demo.md).

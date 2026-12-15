@@ -72,6 +72,48 @@ class Component(ABC):
 | `TextDetectionParsingComponent` | `tuple[ImageContent, TextContent]` | Nasceu assim (17/11/2026) |
 | `ObjectDetectionComponent` | `np.ndarray` | **Divergente.** Não alterado por decisão do usuário (não refatorar outros componentes automaticamente) |
 
+## `Step` e `Pipeline` (`mlops_workflows/pipeline/`)
+
+```python
+class Step(BaseModel):  # strict, extra="forbid", frozen
+    step_name: str
+    component: Component
+    depends_on: tuple[str, ...] = ()
+    input_artifacts: tuple[InstanceOf[ArtifactReference], ...] = ()
+    output_artifacts: tuple[InstanceOf[ArtifactReference], ...] = ()
+
+
+class Pipeline(BaseModel):  # strict, extra="forbid", frozen
+    pipeline_id: str
+    steps: tuple[InstanceOf[Step], ...]
+```
+
+- Erros de tipo e de estrutura levantam `pydantic.ValidationError` ([ADR 014](../adr/014-pydantic-pipeline-layer.md)).
+- `InstanceOf` aceita só instâncias e as guarda sem cópia.
+- Não existe `finalization` nem `all_steps`. Todas as etapas estão em `steps`, e pode haver várias etapas terminais ([ADR 015](../adr/015-terminal-steps-without-finalization.md)).
+- A conclusão do workflow não é decidida aqui.
+- Regras e testes em [pipeline e etapas](pipeline.md).
+
+## `StepSelector` (`mlops_workflows/step_selector/step_selector.py`)
+
+```python
+class StepSelector:
+    @validate_call(config=ConfigDict(strict=True))
+    def execute(
+        self,
+        pipeline: InstanceOf[Pipeline],
+        started_steps: list[InstanceOf[Step]],
+        completed_steps: list[InstanceOf[Step]],
+    ) -> list[Step]: ...
+```
+
+- Devolve as etapas não iniciadas cujas dependências estão todas concluídas, na ordem de declaração de `pipeline.steps`. Não guarda estado e não executa nada. Etapas terminais não têm tratamento especial ([ADR 015](../adr/015-terminal-steps-without-finalization.md)).
+- `started_steps` é cumulativo: toda etapa concluída também consta como iniciada.
+- As etapas recebidas precisam ser as próprias instâncias do pipeline (identidade); a seleção compara por `step_name`.
+- `[]` significa tudo concluído **ou** nada pode começar agora; quem distingue é o chamador. O workflow só termina com sucesso quando **todas** as etapas foram concluídas, e o `WorkflowRunner` acompanha esse estado.
+- Andamento inconsistente levanta `InvalidExecutionStateError(ValueError)`; tipos errados (inclusive listas que não são `list`) levantam `pydantic.ValidationError`, por `@validate_call` ([ADR 014](../adr/014-pydantic-pipeline-layer.md)).
+- Detalhes em [seleção de etapas](step-selector.md) e no [ADR 013](../adr/013-step-selection.md).
+
 ## Interfaces de modelo (injetadas pelo construtor)
 
 | Interface | Método | Implementações |

@@ -2,26 +2,234 @@
 
 Entradas da mais recente para a mais antiga. Datas absolutas. Formato e regras em [diretrizes OKF](references/okf-guidelines.md#log).
 
+## 2026-12-15
+
+**PR #14: `rc` integrada na `docs/playbook-experimentos`** (apontado pelo Leonardo na revisão; plano aprovado pelo usuário; sem rebase nem force push)
+
+- **Conflito:** o PR nasceu de `6b50b34`, antes de os PRs #6 a #13 entrarem na `rc`. Os dois lados reescreveram `handoff.md`, `log.md`, `references/status.md` e `references/provenance.md`.
+- **Resolução:**
+  - nos quatro arquivos, valeu a versão da `rc`, com as contribuições do PR reaplicadas: entradas de 01/12/2026 no log, duas linhas no status, a menção na proveniência e, no handoff, o `.gitignore` e a pendência de revisar o playbook;
+  - o aviso do playbook de que só `experiments/mirage/` tinha código foi atualizado, porque a `rc` versiona os quatro experimentos;
+  - o resto do playbook não mudou.
+- O merge foi feito numa worktree separada, para não mexer na cópia de trabalho principal.
+
 ## 2026-12-01
 
-**`.gitignore` para qualquer dado pesado** (decisão do usuário)
+**VISRES-308 — `StepSelector` versionado em PR empilhado sobre o #12** (autorizado pelo usuário; nenhum merge)
 
-- O `.gitignore` da raiz passou a ignorar `experiments/*/{models,bin,data,inputs}/` e `*.onnx`, `*.gguf`, `*.safetensors`, `*.pt`, `*.pth`, `*.ckpt`, `*.tar.gz`, `*.zip`, para qualquer experimento atual ou futuro. Isso resolve a divergência registrada abaixo: os ~2,3 GB de `experiments/{florence2,qwen3vl,e2e}/` deixaram de aparecer como `??`.
-- Verificado: nenhum arquivo versionado em `main`, `feature/experimentos-e2e` ou `feature/experimentos-florence-qwen` casa com os padrões novos (`git ls-tree … | git check-ignore --no-index --stdin`, saída vazia).
+- **Branch `feature/selecao-etapas`:** avançada por fast-forward até a ponta do #12. Recebeu um commit de código e um de documentação, e o PR novo tem base `feature/estrutura-pipeline`.
+- **Código:** `mlops_workflows/step_selector/`, `tests/unit/step_selector/` e a remoção do esqueleto `StepSelector` em `domain.py`.
+- **Adaptações de 01/12/2026:**
+  - `@validate_call` estrito com `InstanceOf` no lugar de `_check_types` (ADR 014, seção de atualização);
+  - `pipeline.steps` no lugar de `all_steps`, sem tratamento especial das etapas terminais e sem lógica de conclusão (ADR 015, seção de atualização);
+  - 32 testes, inclusive várias etapas terminais, ramo concluído com outro pendente e declaração fora da ordem topológica.
+- **Documentação:** [ADR 013](adr/013-step-selection.md); [seleção de etapas](references/step-selector.md); seção do `StepSelector` em `contracts.md`; diagrama [arquitetura atual do pipeline](diagrams/pipeline-architecture.md) (o Mermaid não foi renderizado localmente); nota de 30/11/2026 no ADR 001 e no modelo de classes; `transitional-mechanisms.md`.
+- **Verificação:** suíte principal **432 passed, 1 skipped**; Ruff (`ruff_files`) e `okf_lint` OK. O estado final das duas branches foi conferido contra o estado local aprovado.
+
+**VISRES-305 — revisão do `Pipeline` versionada no PR #12** (autorizada pelo usuário; nenhum merge, rebase ou force-push)
+
+- **Commits novos no PR #12**, sem reescrever o histórico: um commit de processo (`CLAUDE.md` e playbooks), um de código (`Step`, `Pipeline` e testes) e um de documentação.
+- **Processo (commit separado, decisão do usuário):**
+  - `CLAUDE.md` ganhou a regra de usar o Pydantic em vez de `isinstance`/`TypeError` e a conferência do Git antes da entrega;
+  - o Ruff passou a rodar com a função `ruff_files`: arquivos versionados, inclusive `experiments/`, mais os novos fora de `experiments/`, sem os arquivos de terceiros não versionados (decisão de 27/11/2026);
+  - atualizados `docs/CLAUDE.md`, `playbooks/test-locally.md` (seção "Conferir o Git antes da entrega"), `playbooks/document-a-change.md` e `references/tooling.md`.
+- **Pydantic em `Step` e `Pipeline`** ([ADR 014](adr/014-pydantic-pipeline-layer.md)):
+  - `BaseModel` com `strict`, `extra="forbid"` e `frozen`;
+  - `InstanceOf` nos campos de modelos, para recusar `dict` e guardar as instâncias sem cópia;
+  - tipo e estrutura levantam `ValidationError`;
+  - `invalid_pipeline_error.py` removido.
+- **Etapas terminais sem finalização** ([ADR 015](adr/015-terminal-steps-without-finalization.md)):
+  - `Pipeline(pipeline_id, steps)`, sem `finalization` nem `all_steps`;
+  - regras de finalização removidas;
+  - ordem de declaração livre;
+  - ramos independentes válidos;
+  - itens 8–11 confirmados pelo usuário, com o item 9 corrigido por ele: contar etapas não basta, e o sucesso exige todas as etapas efetivamente concluídas, com andamento consistente;
+  - a regra fica só na docstring de `WorkflowRunner.run`, sem implementação.
+- **Testes:** `tests/unit/pipeline/` com 43 passed. Suíte principal no estado do PR #12: **400 passed, 1 skipped**. Sem modelos reais.
+- **Documentação:** ADRs 014 e 015; seções de atualização no ADR 012 e nota no ADR 001, sem apagar o texto anterior; notas de divergência nos diagramas do ADR 001, sem alterar o Mermaid; `pipeline.md`, `contracts.md` (`Step`/`Pipeline`), invariantes (I6), `test-suite.md`, `status.md`, `provenance.md`, `repository-structure.md`, índices e handoff.
+- **Fora deste PR:** o `StepSelector` (VISRES-308) vem num PR empilhado sobre o #12.
+
+**`.gitignore` para qualquer dado pesado** (decisão do usuário; PR #14)
+
+- O `.gitignore` da raiz passou a ignorar `experiments/*/{models,bin,data,inputs}/` e `*.onnx`, `*.gguf`, `*.safetensors`, `*.pt`, `*.pth`, `*.ckpt`, `*.tar.gz` e `*.zip`, para qualquer experimento atual ou futuro.
+- Verificado na época: nenhum arquivo versionado em `main`, `feature/experimentos-e2e` ou `feature/experimentos-florence-qwen` casava com os padrões novos (`git check-ignore --no-index`). Em 15/12/2026, a mesma conferência foi repetida sobre a `rc` (veja abaixo, em 2026-12-15).
 - Atualizados: [criar um experimento](playbooks/create-experiment.md) (seção do Git e checklist), [status](references/status.md) e `handoff.md`.
-- Validação: `ruff check .` → `All checks passed!`; `ruff format --check .` → `148 files already formatted` (o código de terceiros do BCCD e do Florence-2 saiu da varredura).
 
-**Playbook "Criar um experimento"** (pedido do usuário; só documentação, nenhum código alterado, nenhum modelo executado)
+**Playbook "Criar um experimento"** (pedido do usuário; só documentação, nenhum código alterado, nenhum modelo executado; PR #14)
 
-- Novo [criar um experimento](playbooks/create-experiment.md): ciclo hipótese e critério de sucesso → plano e aprovação → pasta → ambiente isolado → pesos e dados → execução com teto de memória → adaptador e saídas → testes → avaliação → relatório → documentação → decisão, com checklist.
-- Cada item é marcado como **regra** (`CLAUDE.md`, invariante ou ADR), **convenção** (observada nos experimentos MIRAGE, Florence-2, Qwen3-VL e e2e) ou **proposta**. A seção de decisão (promover, continuar, descartar) e a definição do critério de sucesso antes de rodar são **propostas**, ainda não aprovadas.
-- **Divergências encontradas (verificadas, não corrigidas):**
-  - nesta branch (`feature/experimento-mirage`), `experiments/{florence2,qwen3vl,e2e}/` não têm código, README nem `.gitignore` (estão em `feature/experimentos-e2e` e `feature/experimentos-florence-qwen`); restam só pesos, saídas, dados e `__pycache__`, todos não versionados;
-  - o `.gitignore` da raiz não cobre `models/`, `bin/` nem `data/`; sem os `.gitignore` de cada experimento, ~2,3 GB aparecem como não versionados (`??`). O `handoff.md` atribuía isso ao `.gitignore` da raiz;
-  - o comando de verificação do `CLAUDE.md` inclui `experiments/{e2e,florence2,qwen3vl}/tests`, que nesta branch só têm `__pycache__`;
-  - a [I11](references/invariants.md) exige o `TextDetectionParser`, mas o Florence-2 e o Qwen3-VL usam adaptadores próprios, sem ADR; o playbook registra a divergência como aberta, para decisão do usuário.
-- Atualizados: `playbooks/index.md`, `index.md`, [status](references/status.md), [proveniência](references/provenance.md), [mecanismos transitórios](references/transitional-mechanisms.md) (link), `handoff.md` e uma linha no `CLAUDE.md` da raiz.
-- Validação: `okf_lint` → `OK: no problems found.`; `ruff format --check docs CLAUDE.md experiments/mirage mlops_workflows tests scripts` → 145 arquivos OK. `ruff check .` (492 erros) e `ruff format --check .` (12 arquivos) falham **só** em código de terceiros de `experiments/e2e/data/BCCD_Dataset/` e `experiments/florence2/models/`, lidos pelo ruff porque os `.gitignore` desses experimentos faltam nesta branch. Pytest não rodado (mudança só de documentação).
+- Novo [criar um experimento](playbooks/create-experiment.md). O ciclo vai da hipótese e do critério de sucesso até a decisão:
+  - plano e aprovação;
+  - pasta e ambiente isolado;
+  - pesos e dados;
+  - execução com teto de memória;
+  - adaptador e saídas;
+  - testes e avaliação;
+  - relatório e documentação.
+
+  O playbook termina com um checklist.
+- Cada item é marcado como **regra** (`CLAUDE.md`, invariante ou ADR), **convenção** (observada nos experimentos MIRAGE, Florence-2, Qwen3-VL e e2e) ou **proposta**. Duas partes são **propostas**, ainda não aprovadas: a seção de decisão (promover, continuar ou descartar) e a definição do critério de sucesso antes de rodar.
+- **Divergências encontradas na branch de origem (`feature/experimento-mirage`), verificadas e não corrigidas:**
+  - o código de `experiments/{florence2,qwen3vl,e2e}/` faltava naquela branch;
+  - o `.gitignore` da raiz não cobria `models/`, `bin/` nem `data/`;
+  - o comando de verificação citava testes de experimentos ausentes.
+
+  As três foram **resolvidas pela integração da `rc`** em 15/12/2026, que versiona esse código e os `.gitignore` de cada experimento.
+- **Divergência ainda em aberto:** a [I11](references/invariants.md) exige o `TextDetectionParser`, mas o Florence-2 e o Qwen3-VL usam adaptadores próprios, sem ADR. Fica para decisão do usuário.
+
+## 2026-11-30
+
+**VISRES-308 — `StepSelector` em pasta própria** (plano aprovado pelo usuário com três ajustes; não commitado, aguardando revisão)
+
+- **Branch:** `feature/selecao-etapas`, criada com autorização a partir de `feature/estrutura-pipeline` (`54a8bb4`, PR #12). O `experiments/` não versionado foi preservado.
+- **Código novo:** `mlops_workflows/step_selector/{__init__,step_selector,invalid_execution_state_error}.py`. `StepSelector.execute(pipeline, started_steps, completed_steps)` devolve as etapas não iniciadas com todas as dependências concluídas, na ordem de `all_steps`. Não guarda estado e não executa nada.
+- **Alterado:** `mlops_workflows/domain.py` perdeu o esqueleto `StepSelector` e o import de `Step`, que ficou sem uso. Nenhum componente existente mudou.
+- **Decisões** ([ADR 013](adr/013-step-selection.md), aceito): seleção por `step_name`; etapas recebidas comparadas por **identidade** com as do pipeline (ajuste 1 do usuário, com a limitação para execução distribuída documentada); `started_steps` cumulativo; validação estrita com `InvalidExecutionStateError(ValueError)`; `TypeError` também para `started_steps`/`completed_steps` que não sejam `list` (ajuste 3); finalização sem tratamento especial.
+- **Testes:** `tests/unit/step_selector/` com `PlaceholderComponent` local no `conftest.py` (ajuste 2: o de `tests/unit/pipeline/` não foi movido). 29 passed. Suíte principal **423 passed, 1 skipped** (o skip é o YOLO real). Sem modelos reais. Os testes dos experimentos não existem nesta branch (ficam nos PRs #9–#11): o comando não coletou nenhum teste.
+- **Ajustes da revisão do código** (pedidos pelo usuário): a mensagem de etapa estranha ao pipeline lista cada nome uma vez só, na ordem da primeira ocorrência (antes, `detect, detect` quando a etapa estava nas duas listas), com um teste novo; `test_leaves_inputs_unchanged` passou a conferir com `is` que os itens das listas continuam os mesmos objetos. Agora **30 passed** no seletor e **424 passed, 1 skipped** na suíte principal.
+- **Ruff:** `ruff format` ajustou uma linha do `step_selector.py`; depois, `ruff check` e `ruff format --check` OK nos arquivos versionados e novos. `okf_lint` OK.
+- **Documentação:** nova [seleção de etapas](references/step-selector.md); nota de 30/11/2026 no [ADR 001](adr/001-workflow-architecture.md), sem alterar o texto original; nova seção do `StepSelector` em `contracts.md`; nota de divergência em `diagrams/class-model.md`, sem alterar o Mermaid; atualizados `pipeline.md` (inclusive a frase desatualizada que dizia que a VISRES-305 não estava commitada), `status.md`, `test-suite.md`, `repository-structure.md`, `transitional-mechanisms.md`, `provenance.md`, índices e este handoff.
+- **Jira:** VISRES-308 lida em 30/11/2026; status não alterado.
+
+## 2026-11-27
+
+**VISRES-305 versionada e PR #12 aberto** (autorizado pelo usuário; nenhum merge)
+
+- Conferido antes do commit: `Step` recusa com `TypeError` um `component` que não seja `Component` e itens de `input_artifacts`/`output_artifacts` que não sejam `ArtifactReference`. Os testes cobrem os três campos, e os 37 testes de `tests/unit/pipeline/` passam.
+- Commit `0b457f1` na `feature/organizar-pipeline` (local, sem push). Levado com `cherry-pick -x`, sem conflitos, para a branch nova `feature/estrutura-pipeline`, criada a partir de `feature/contagem-classes` (#8). Na nova branch o commit é `9810163`.
+- **Sem experimentos no PR:** o commit transportado tem 21 arquivos, nenhum em `experiments/`. O patch é idêntico ao original, e o diff de `experiments/` em relação ao #8 está vazio.
+- **Verificação na nova base, sem modelos reais:** suíte principal **394 passed, 1 skipped** (o skip é o YOLO real); `okf_lint` OK; `ruff check` e `ruff format --check` OK nos arquivos versionados.
+- **Problema observado:** `ruff check .` acusa 492 erros, todos em arquivos não versionados de `experiments/florence2/models/` (código do Florence-2 baixado localmente). Nesta base eles aparecem porque os `.gitignore` de `experiments/` só existem nas branches dos experimentos. Os arquivos não foram apagados nem versionados.
+- **PR [#12](https://github.com/iagopirone/mlops-workflows/pull/12):** base `feature/contagem-classes`, 1 commit, 21 arquivos, `MERGEABLE`. Ordem de revisão: #5 → #6 → #7 → #8 → #12.
+- **Depois da abertura:** o usuário aprovou o PR #12 e autorizou um commit só de documentação (`docs/log.md`, `docs/handoff.md`, `docs/references/status.md`) com o registro da abertura. Decisão do usuário: os arquivos do Florence-2 não são modificados, e o Ruff passa a rodar nos arquivos Python versionados, porque a verificação global está sendo afetada por esses arquivos externos não versionados.
+
+**Divisão do PR #4 publicada: PRs #5 a #11 abertos e PR #4 fechado** (autorizado pelo usuário: push, PRs, fechamento do #4 e comentário no Jira)
+
+- **Push** das sete branches, sem force push. O hook `protected-branches` passou, e as alterações locais da VISRES-305 foram preservadas (15 entradas no `git status`, como antes).
+- **PRs empilhados abertos** (nenhum mesclado). A numeração segue a do plano (1–4, 5a–5c). O quarto PR da divisão é o #8, não o PR #4 original:
+
+| Parte | PR | Branch | Base |
+|---|---|---|---|
+| 1 | [#5](https://github.com/iagopirone/mlops-workflows/pull/5) | `docs/padrao-okf` | `rc` |
+| 2 | [#6](https://github.com/iagopirone/mlops-workflows/pull/6) | `feature/artefatos-texto-relatorio` | `docs/padrao-okf` |
+| 3 | [#7](https://github.com/iagopirone/mlops-workflows/pull/7) | `feature/componentes-multimodais` | `feature/artefatos-texto-relatorio` |
+| 4 | [#8](https://github.com/iagopirone/mlops-workflows/pull/8) | `feature/contagem-classes` (VISRES-337) | `feature/componentes-multimodais` |
+| 5a | [#9](https://github.com/iagopirone/mlops-workflows/pull/9) | `feature/experimento-mirage` | `feature/componentes-multimodais` |
+| 5b | [#10](https://github.com/iagopirone/mlops-workflows/pull/10) | `feature/experimentos-florence-qwen` | `feature/experimento-mirage` |
+| 5c | [#11](https://github.com/iagopirone/mlops-workflows/pull/11) | `feature/experimentos-e2e` | `feature/experimentos-florence-qwen` |
+
+- **Ordem de revisão indicada em todos os PRs:** #5 → #6 → #7 → #8 e, em paralelo sobre o #7, #9 → #10 → #11. A descrição do #9 diz explicitamente que o MIRAGE **não** foi executado.
+- **Verificado antes de fechar o #4:**
+  - as sete bases estão corretas;
+  - cada PR contém exatamente os commits de origem previstos (lidos das linhas `cherry picked from`). Somados, são 16, o total do PR #4;
+  - o número de arquivos é o mesmo no GitHub e no `git diff` local (73, 35, 16, 27, 12, 17, 14);
+  - todos os PRs aparecem como `MERGEABLE`;
+  - `git merge-tree` de #8 com #11 dá a árvore `8e264f0`, idêntica à de `dd2b50e`.
+- **PR #4 fechado sem merge**, com um comentário listando os novos PRs. A branch `feature/integracao-mirage` continua no remoto, em `dd2b50e`.
+- **Jira:** comentário na VISRES-337 com o link do #8. O status da tarefa não foi alterado.
+- **Problema e solução:** `gh pr edit` falhou com um erro do GitHub (Projects classic descontinuado). As descrições foram atualizadas pela API REST (`gh api -X PATCH`).
+- **Títulos e numeração corrigidos** (aprovado pelo usuário): os PRs tinham sido abertos com títulos diferentes dos propostos no plano (sufixo "[divisão do #4, parte N/7]" e textos encurtados), sem aprovação. Os títulos voltaram a ser os do plano e as descrições passaram à numeração 1–4/5a–5c, pela API REST. Foi acrescentado no PR #4 um comentário com a numeração corrigida. Código e branches não mudaram.
+- **Correção de registro:** a entrada abaixo dizia que o PR #4 tinha 14 commits. O GitHub mostra 16, e todos estão cobertos pela tabela.
+
+**Divisão do PR #4 em PRs menores** (pedido do líder; plano aprovado pelo usuário; branches só locais, sem push)
+
+- **Motivo:** o PR #4 tinha 14 commits, 172 arquivos e cerca de 18 mil linhas. O líder pediu PRs menores. O PR da VISRES-305 só será aberto depois que os novos forem reenviados.
+- **Como:** os commits do #4 foram copiados com `cherry-pick -x`, sem alterar código, para branches novas a partir de `origin/rc` (mesma árvore de `d0fb7f2`). O trabalho foi feito num `git worktree` separado, sem trocar a branch nem mexer nas alterações locais da VISRES-305.
+
+| # | Branch | Base | Commits de origem |
+|---|---|---|---|
+| 1 | `docs/padrao-okf` | `rc` | `de40726` |
+| 2 | `feature/artefatos-texto-relatorio` | 1 | `165981d`, `c63a90d`, `f289fbc`, `c75e546`, `557897c`, `d3c737c` |
+| 3 | `feature/componentes-multimodais` | 2 | `fb150f3`, `f780760`, `5bed40b` |
+| 4 | `feature/contagem-classes` (VISRES-337) | 3 | `d003e39`, `dd2b50e` |
+| 5a | `feature/experimento-mirage` | 3 | `da67bb6` |
+| 5b | `feature/experimentos-florence-qwen` | 5a | `653c2d9`, `1404571` |
+| 5c | `feature/experimentos-e2e` | 5b | `85d6bf3` |
+
+- **Decisões (recomendação aceita pelo usuário):** experimentos em três PRs; documentação OKF num PR só, avisando que ela descreve código dos PRs seguintes; 4 e 5a–5c em paralelo sobre o 3.
+- **Verificado:**
+  - aplicando 4 sobre 5c, a árvore é **idêntica** à de `dd2b50e` (`git diff` vazio);
+  - em cada branch, `ruff check`, `ruff format --check` e `okf_lint` OK;
+  - suíte principal: 112 (1), 180 (2), 309 (3, 5a, 5b, 5c) e 357 (4) passed, sempre com 1 skipped (YOLO real);
+  - experimentos: 168 (5a), 226 (5b) e 332 passed + 1 skipped (5c);
+  - nenhum modelo real executado.
+- **Pendente de autorização:** push das branches, abertura dos PRs e fechamento do #4 com um comentário apontando os novos. `feature/integracao-mirage` não será apagada.
+
+## 2026-11-26
+
+**VISRES-305 — ajuste final: tipos de `component` e dos artefatos** (pedido do usuário; não commitado)
+
+- O usuário aprovou a arquitetura e o ADR 012 e pediu um ajuste: `Step.__post_init__()` passa a recusar com `TypeError` um `component` que não seja `Component` e itens de `input_artifacts`/`output_artifacts` que não sejam `ArtifactReference`.
+- +4 testes em `test_step.py` (16 no arquivo; 37 em `tests/unit/pipeline/`).
+- **Resultados:** suíte principal **394 passed, 1 skipped** (o skip é o teste do YOLO real); experimentos 332 passed, 1 skipped (rodados sem `E2E_ALLOW_REAL_MODELS`); `ruff check`, `ruff format --check` e `okf_lint` OK. **Nenhum modelo real executado**, a pedido do usuário; a rodada com ONNX não foi repetida.
+- Documentação: [pipeline](references/pipeline.md), ADR 012 (atualização datada), suíte de testes, status e handoff.
+
+**VISRES-305 — decisões 8–11 aprovadas e revisão final** (pedido do usuário; não commitado)
+
+- O usuário aprovou os itens 8–11 do [ADR 012](adr/012-pipeline-structure-validation.md) e a imutabilidade limitada à estrutura, desde que documentada. O ADR passou a Aceito.
+- **Revisão final, sem mudança de comportamento:**
+  - docstring de `Step` corrigida (só a estrutura é imutável);
+  - limitações documentadas em [pipeline](references/pipeline.md#limitações): tipo de `component` e dos artefatos não verificado, `hash` falha com artefatos, nomes não normalizados.
+- **Correção de registro:** a entrada abaixo dizia "nenhum modelo foi executado". O código novo e os testes dele não executam modelos. Mas a verificação com `DETECTION_MODEL_PATH`/`DETECTION_IMAGE_PATH`, que deu 391 passed, rodou o teste de integração já existente `tests/integration/components/object_detection/test_object_detection_component.py`. Esse teste carrega o `best.onnx` local e faz **uma inferência real do YOLO em CPU** numa imagem. O comando está na verificação padrão do `CLAUDE.md`, mas não foi pedida autorização específica, como em tarefas anteriores. O teste do e2e com modelo real foi pulado (sem `E2E_ALLOW_REAL_MODELS`).
+
+**VISRES-305 — `Step` e `Pipeline` em pasta própria, com validação da estrutura** (plano aprovado pelo usuário; não commitado, aguardando revisão)
+
+- **Tarefa:** lida no Jira em 26/11/2026. Pasta própria para o `Pipeline`; validação de IDs duplicados, dependências externas e circulares; finalização como etapa com pré-requisitos; pipeline de exemplo e testes.
+- **Branch:** `feature/organizar-pipeline`, criada a partir de `dd2b50e` com autorização do usuário.
+- **Decisões aprovadas** ([ADR 012](adr/012-pipeline-structure-validation.md), itens 1–7):
+  - `depends_on` por identificador (`tuple[str, ...]`), porque com objetos imutáveis seria impossível montar um ciclo e testar a regra;
+  - estruturas `frozen` com tuplas;
+  - finalização num campo próprio (`Pipeline.finalization`);
+  - validação na criação, com `InvalidPipelineError(ValueError)`;
+  - validações extras: IDs vazios, autodependência, dependência repetida, nenhuma etapa de processamento;
+  - exemplo só estrutural, num teste.
+- **Escolhas propostas, aguardando aprovação** (ADR 012, itens 8–11):
+  - regras locais da etapa no `Step`;
+  - `TypeError` para tipos errados (listas, IDs que não são texto, itens que não são `Step`);
+  - só o primeiro problema é informado;
+  - dataclass em vez de Pydantic.
+- **Imutabilidade rasa (verificado):** referências de artefatos e componentes dentro das etapas continuam mutáveis.
+- **Código:**
+  - novos: `mlops_workflows/pipeline/{step,pipeline,invalid_pipeline_error}.py`;
+  - `domain.py` só troca as definições de `Step` e `Pipeline` pela importação; `Event`, `PipelineRepository` e os esqueletos não mudaram;
+  - nenhum componente existente foi alterado; o código novo não executa modelos (a verificação com ONNX rodou o teste de integração do YOLO; veja a correção acima).
+- **Testes:**
+  - 33 novos em `tests/unit/pipeline/` (12 de `Step`, 19 de `Pipeline`, 2 do exemplo);
+  - suíte principal **390 passed, 1 skipped** sem ONNX e **391 passed** com o ONNX real;
+  - experimentos 332 passed, 1 skipped (inalterado);
+  - `ruff check`, `ruff format --check` e `okf_lint` OK.
+- **Documentação:**
+  - novos: [pipeline e etapas](references/pipeline.md) e ADR 012;
+  - nota datada no [ADR 001](adr/001-workflow-architecture.md#nota-de-26112026-step-e-pipeline-implementados-visres-305), sem alterar o texto original;
+  - divergência anotada no [modelo de classes](diagrams/class-model.md);
+  - atualizados: estrutura do repositório, suíte de testes, proveniência, status e handoff.
+- **Em aberto:** multiplicidade de entradas e saídas; ligação saída → entrada; componente concreto de finalização; orquestrador.
+
+## 2026-11-23
+
+**VISRES-337 — critérios conferidos no Jira** (pedido do usuário)
+
+- Com o conector Atlassian reconectado, a VISRES-337 foi lida no Jira. A descrição e o critério de conclusão coincidem com os critérios colados pelo usuário e estão atendidos pelo commit `d003e39`; nenhuma divergência.
+- Comentário na VISRES-337 só com o link do PR #4, a pedido do usuário. O status da tarefa não foi alterado.
+
+**VISRES-337 — revisão do código, aprovação e versionamento** (autorizados pelo usuário)
+
+- Revisão final sem mudança de código: contratos, validação estrita (testada com JSONs: negativos, `true`, `2.0`, `"2"`, campo ausente ou extra recusados), `None` × `[]`, revalidação na leitura, detecções não alteradas, tipos de `prepare()`/`execute()`.
+- Duas limitações encontradas e **mantidas por decisão do usuário**, registradas no [ADR 011](adr/011-class-counting-component.md#atualização-de-23112026-revisão-do-usuário) e no [artefato](references/artifact-class-count.md#limitações): chave repetida no JSON aceita na leitura (o último valor vence); `ClassCount` mutável sem revalidação na atribuição.
+- Decisões 5–10 do ADR 011 aprovadas (novo artefato, `detection_count`, ordem das classes, método privado de contagem); ADR 011 passou a Aceito.
+- Commit autorizado: `feat(counting): implementa contagem de classes por domínio (VISRES-337)`, enviado ao PR #4 sem reescrever histórico.
+
+**VISRES-337 — `ClassCountingComponent` implementado** (pedido do usuário; não commitado, aguardando revisão)
+
+- O Jira não foi lido: o conector Atlassian falhou e pede login. Os critérios usados são os colados pelo usuário.
+- **Código novo:**
+  - `mlops_workflows/artifacts/class_count/`: `ClassCount` (Pydantic estrito com regras de consistência), `ClassCountContent` (grava JSON) e `ClassCountReference` (lê e revalida);
+  - `mlops_workflows/components/class_counting/class_counting_component.py`: `prepare()` exige um `DetectionReference` e devolve `DetectionContent`; `execute()` conta por `cls` e grava a contagem;
+  - `examples/demo_class_counting.py`: `--detections` (qualquer fonte) ou `--model`/`--image` (YOLO); `--classes` omitido → `None`, sem nomes → `[]`.
+- **Regras (aprovadas na tarefa):** `None` conta tudo; `[]` não conta nada; classes configuradas sem detecção aparecem com zero; o que está fora do domínio vai para `excluded` e não entra no total; sem filtro de confiança; sem normalizar nomes; sem lista embutida; o detector não é executado nem alterado.
+- **Escolhas de implementação (proposta):** novo par de artefato (o `execute()` precisa devolver uma referência persistida e nenhum tipo existente representa contagens); campo `detection_count` para verificar `total + soma(excluded)`; ordem configurada no modo restrito e de primeira ocorrência no genérico; construtor copia a lista e rejeita duplicatas. [ADR 011](adr/011-class-counting-component.md).
+- **Testes:** +48 (24 do artefato, 22 do componente, 2 de integração com `FakeDetector` e com o parser de texto). Suíte principal **357 passed, 1 skipped** (era 309 + 1); experimentos **332 passed, 1 skipped** (inalterado). `ruff check`, `ruff format --check` e `okf_lint` OK. Nenhum modelo executado.
+- **Exemplo verificado** com `--detections` sobre JSONs já salvos e fora do Git: YOLO (17 detecções: RBC 15, WBC 1, Platelets 1) e Qwen3-VL (23 detecções com `conf: null`); entradas com o mesmo SHA-256 depois da execução.
+- **Documentação:** [contagem](references/component-class-counting.md), [artefato](references/artifact-class-count.md), ADR 011, componentes, artefatos, estrutura do repositório, suíte de testes, pipeline atual, testar localmente, proveniência, status e handoff.
 
 ## 2026-11-19
 

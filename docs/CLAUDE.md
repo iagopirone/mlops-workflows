@@ -62,7 +62,7 @@ sources:                   # opcional
 
 ```bash
 uv run python scripts/okf_lint.py           # estrutura, frontmatter, índices, links, log
-uv run ruff format --check .                # também verifica blocos Python nos .md
+ruff_files | xargs uv run ruff format --check   # função ruff_files no CLAUDE.md da raiz; verifica blocos Python nos .md
 ```
 
 O que o validador verifica (e o que não verifica) está em [`references/okf-guidelines.md`](references/okf-guidelines.md#validador-local).
