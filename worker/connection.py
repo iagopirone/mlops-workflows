@@ -1,7 +1,12 @@
-"""Share the command-line options and the consume loop of both workers."""
+"""Share the command-line options and the consume loop of both workers.
+
+Each address flag defaults to an environment variable, then to a local
+default, so the same command works on a laptop and in Docker Compose.
+"""
 
 import argparse
 import logging
+import os
 from collections.abc import Callable
 
 import pika
@@ -9,14 +14,29 @@ import pika
 from worker.outcome import Outcome
 from worker.rabbitmq import RabbitMqConsumer, RabbitMqSettings
 
-DEFAULT_API_URL = "http://127.0.0.1:8000"
+DEFAULT_PIPELINE_API_URL = "http://127.0.0.1:8001"
+DEFAULT_EXECUTION_API_URL = "http://127.0.0.1:8002"
+
+
+def amqp_url_argument(parser: argparse.ArgumentParser) -> None:
+    """Add ``--amqp-url``, defaulting to ``RABBITMQ_URL``."""
+    parser.add_argument(
+        "--amqp-url", default=os.environ.get("RABBITMQ_URL", RabbitMqSettings().url)
+    )
 
 
 def common_arguments(description: str) -> argparse.ArgumentParser:
-    """Return a parser with the broker and API addresses."""
+    """Return a parser with the broker and Execution API addresses.
+
+    Both workers reach the Execution API; only the preparation worker adds
+    the Pipeline API address.
+    """
     parser = argparse.ArgumentParser(description=description)
-    parser.add_argument("--amqp-url", default=RabbitMqSettings().url)
-    parser.add_argument("--api-url", default=DEFAULT_API_URL)
+    amqp_url_argument(parser)
+    parser.add_argument(
+        "--execution-api-url",
+        default=os.environ.get("EXECUTION_API_URL", DEFAULT_EXECUTION_API_URL),
+    )
     return parser
 
 

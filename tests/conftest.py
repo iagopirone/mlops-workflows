@@ -1,7 +1,7 @@
 """Provide example data shared by unit and integration tests.
 
 This is the smallest scope common to ``tests/unit/artifacts/`` and
-``tests/integration/artifacts/``, and to the API and worker tests in
+``tests/integration/artifacts/``, and to the APIs and worker tests in
 ``tests/unit/`` and ``tests/integration/``. No fixture here is ``autouse``:
 each one runs only for the tests that request it by name.
 
@@ -218,27 +218,39 @@ class InMemoryPipelineRepository(PipelineRepository):
 
 
 @dataclass
-class LocalApi:
-    """The API in process: its HTTP client and the repositories behind it."""
+class LocalApis:
+    """Both APIs in process: one HTTP client per service and the repositories
+    behind them."""
 
-    client: object
+    pipeline_client: object
+    execution_client: object
     pipelines: InMemoryPipelineRepository
     executions: JsonFileExecutionRepository
 
 
 @pytest.fixture
-def local_api(tmp_path) -> LocalApi:
-    """Serve the API in process over in-memory pipelines and JSON executions.
+def local_apis(tmp_path) -> LocalApis:
+    """Serve the Pipeline API and the Execution API in process (ADR 024).
 
-    ``client`` is FastAPI's ``TestClient``, an ``httpx.Client``: the workers'
-    HTTP repositories use it as they would use a client to a running API.
+    Each client is FastAPI's ``TestClient``, an ``httpx.Client``, over its
+    own app and with its own ``base_url``: a repository wired to the wrong
+    service gets a 404, as it would against the running services.
     """
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
-    from api.app import create_app
+    from api.executions.app import create_execution_app
+    from api.pipelines.app import create_pipeline_app
 
     pipelines = InMemoryPipelineRepository()
     executions = JsonFileExecutionRepository(tmp_path / "executions")
-    client = TestClient(create_app(pipelines, executions))
-    return LocalApi(client, pipelines, executions)
+    return LocalApis(
+        pipeline_client=TestClient(
+            create_pipeline_app(pipelines), base_url="http://pipeline-api"
+        ),
+        execution_client=TestClient(
+            create_execution_app(executions), base_url="http://execution-api"
+        ),
+        pipelines=pipelines,
+        executions=executions,
+    )

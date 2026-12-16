@@ -2,6 +2,58 @@
 
 Entradas da mais recente para a mais antiga. Datas absolutas. Formato e regras em [diretrizes OKF](references/okf-guidelines.md#log).
 
+## 2026-12-16
+
+**Verificação real da separação das APIs, Docker Compose e versionamento (ADR 024)**
+
+- **Pedido do usuário:**
+  - teste manual com as duas APIs, os dois workers, o RabbitMQ, o MongoDB e o YOLO real;
+  - instalar o Docker Compose, validar com `config`, fazer o build e subir os seis serviços;
+  - verificar as dependências de sistema do OpenCV e do ONNX Runtime e repetir o fluxo pelo Compose;
+  - rodar os testes, documentar, fazer commit e push e abrir o PR empilhado sobre a `feature/dois-workers-api`.
+- **Teste manual com os processos locais (verificado):** `succeeded`, 17 detecções (15 RBC, 1 WBC, 1 Platelets), imagem conferida. O Worker 1 chamou a `:8001` e a `:8002`, e o Worker 2 só a `:8002`. Cada coleção do banco `mlops_workflows_e2e` recebeu um documento.
+  - **Problema:** o `kill -INT` não parou os processos iniciados em segundo plano, porque `&` sem controle de *jobs* ignora o `SIGINT`. **Solução:** `SIGTERM`.
+- **Docker Compose:**
+  - instalado pelo usuário com `sudo apt install docker-compose` (pacote Debian 2.26.1, o mesmo repositório do `docker.io` 26.1.5);
+  - `docker compose config` válido;
+  - `up -d --build --wait` com os seis serviços.
+- **Dependências de sistema (verificado):** nenhuma falta na `python:3.12-slim`. O OpenCV 5.0.0 e o ONNX Runtime 1.31.1 importam, a sessão ONNX abre com o `best.onnx`, e o `ldd` não acusa nada faltando. O `Dockerfile` ficou sem pacotes `apt`; o risco registrado antes não se confirmou.
+- **Fluxo pelo Compose (verificado):** `succeeded`, 17 detecções, `detections.json` idêntico byte a byte ao local. O `worker-execution` só chamou `execution-api:8002`.
+  - `HOST_DATA_DIR` e `HOST_MODEL_DIR` apontaram para `outputs/e2e/2026-12-16-split-apis-compose/`, para não criar `data/` e `models/` com dono root no repositório.
+  - As saídas foram gravadas como root (a imagem roda como root), e a posse foi devolvida com `chown` pela própria imagem.
+  - `docker compose down` sem `-v`: o volume `mlops-workflows_mongo-data` ficou. Os contêineres avulsos `mongo` e `rabbitmq` não foram tocados.
+- **Testes:**
+  - suíte 657 passed + 12 skipped; experimentos 332 + 1 skipped;
+  - `-m "real_model or real_mongo or real_broker"` com o modelo e os serviços reais: **12 passed**.
+- **Código:** nenhuma mudança além da versão já descrita abaixo.
+- **Documentação:** ADR 024 (nova seção "Verificação", limitações observadas), [implantação](references/deployment.md) reescrita com os resultados, [worker](references/worker.md), [API](references/api.md), [suíte](references/test-suite.md), [status](references/status.md) e [handoff](handoff.md).
+
+**Pipeline API e Execution API separadas (ADR 024)**
+
+- **Pedido:** decisão do líder, trazida pelo usuário em 15/12/2026. A API única deveria virar dois serviços FastAPI independentes: a Pipeline API, para o cadastro, e a Execution API, para os registros, estados, saídas e falhas. O Worker 1 fala com as duas; o Worker 2, só com a Execution API. O MongoDB é o mesmo, com uma coleção por API. A construção dos pipelines **não** foi alterada.
+- **Plano aprovado** ([plano](plans/2026-12-16-plan-split-apis.md)). Decisões do usuário: Compose completo com Dockerfile; flags com padrão no ambiente; subpacotes em `api/`; branch nova `feature/separa-apis`, criada de `d086d16` em 15/12/2026, sem commit.
+- **Código:**
+  - `api/common.py` (novo): auxiliares comuns, movidos sem mudar o comportamento;
+  - `api/pipelines/` e `api/executions/` (novos): `app.py`, `mongo.py` e `__main__.py` de cada serviço, nas portas 8001 e 8002;
+  - **removidos:** `api/app.py`, `api/mongo.py` e `api/__main__.py`;
+  - `worker/connection.py`, `preparation.py`, `execution.py` e `submit.py`: `--pipeline-api-url` (só o Worker 1) e `--execution-api-url`, com as variáveis `PIPELINE_API_URL`, `EXECUTION_API_URL`, `RABBITMQ_URL` e `DATA_DIR`. O Worker 1 cria dois clientes HTTP;
+  - `worker/api_client.py`: só a docstring mudou. O endereço é o `base_url` do cliente injetado, então as classes não precisaram mudar;
+  - `Dockerfile`, `.dockerignore` e `docker-compose.yml` (novos).
+- **Por quê:** cada serviço passa a ter uma responsabilidade (SRP) e pode ser iniciado e implantado sozinho. A ligação aos endereços fica nas entradas, o que preserva o DIP. Alternativas e trade-offs estão no [ADR 024](adr/024-separate-pipeline-and-execution-apis.md).
+- **Verificado:**
+  - a Execution API não carrega o `onnxruntime` nem o `registry`, mas ainda carrega o OpenCV, pela serialização das referências (`python -c` num processo à parte);
+  - `--help` das três entradas novas ou alteradas.
+- **Testes (reais):**
+  - suíte **657 passed, 12 skipped** (antes 645 + 12); experimentos 332 + 1 skipped;
+  - Ruff `check --no-fix` e `format --check` com `api` e `worker`: OK, depois de corrigir a formatação de 3 arquivos;
+  - `-m "real_mongo or real_broker"`, autorizado e fora do sandbox, com os contêineres de 15/12/2026: **9 passed**. O `real_model` não foi executado.
+- **Problemas e soluções:**
+  - o teste das variáveis das APIs importava o FastAPI antes do `importorskip` e foi para `tests/unit/api/test_service_arguments.py`;
+  - um fixture `autouse` foi trocado por um fixture explícito (`env`), seguindo a convenção da suíte.
+- **Não verificado:** o `docker compose` não está instalado, então o Compose foi só conferido por script (PyYAML). O build da imagem e a subida dos serviços continuam **hipótese**. O MongoDB e o RabbitMQ do Compose não publicam portas no host, porque os contêineres avulsos `mongo` e `rabbitmq` já usam 27017, 5672 e 15672.
+- **Git:** os arquivos removidos foram apagados com `git rm`, então a remoção está no *staging*. O resto está fora dele. A alteração do usuário no `CLAUDE.md` não foi tocada.
+- Documentação: ADR 024 e plano (novos), [implantação](references/deployment.md) (nova), [API](references/api.md) reescrita, [worker](references/worker.md), [diagrama](diagrams/two-workers-architecture.md), ADR 022 (atualização), [estrutura](references/repository-structure.md), [contratos](references/contracts.md), [suíte](references/test-suite.md), [status](references/status.md), índices e [handoff](handoff.md).
+
 ## 2026-12-15
 
 **MongoDB real e teste manual de ponta a ponta (ADR 022)**

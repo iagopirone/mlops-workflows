@@ -1,7 +1,7 @@
 ---
 type: Reference
-title: API REST (CRUD de pipelines e execuções)
-description: Endpoints, corpos, códigos de erro, repositórios MongoDB e comandos da API FastAPI que só intermedeia o acesso aos repositórios.
+title: APIs REST (Pipeline API e Execution API)
+description: Os dois serviços FastAPI — Pipeline API (cadastro de pipelines) e Execution API (registros de execução) — com endpoints, corpos, códigos de erro, repositórios MongoDB, configuração e comandos.
 tags:
 - api
 - fastapi
@@ -13,27 +13,37 @@ generated:
 evidence_basis: [verified, hypothesis]
 ---
 
-> **Atualização de 15/12/2026:** os testes `real_mongo` passaram, e o fluxo completo foi testado à mão com o MongoDB, o RabbitMQ e o YOLO reais ([worker](worker.md#teste-manual-de-ponta-a-ponta-15122026)). O exemplo de cadastro foi corrigido (`class_names`).
+> **Atualização de 16/12/2026 ([ADR 024](../adr/024-separate-pipeline-and-execution-apis.md)):** a API única do ADR 022 virou **dois serviços independentes**. Os endpoints, os corpos e os códigos de erro não mudaram; só foram divididos por recurso. `python -m api` não existe mais. **Verificado** com os serviços e o YOLO reais, por processos locais e pelo Docker Compose ([worker](worker.md#teste-manual-de-ponta-a-ponta-com-as-duas-apis-16122026), [implantação](deployment.md)).
+>
+> **Atualização de 15/12/2026:** os testes `real_mongo` passaram, e o fluxo completo foi testado à mão com o MongoDB, o RabbitMQ e o YOLO reais, ainda com a API única ([worker](worker.md#teste-manual-de-ponta-a-ponta-15122026)). O exemplo de cadastro foi corrigido (`class_names`).
 
-# API REST (CRUD de pipelines e execuções)
+# APIs REST (Pipeline API e Execution API)
 
-Decisões no [ADR 022](../adr/022-two-workers-crud-api.md). O fluxo completo com os workers está no [worker](worker.md).
+Decisões no [ADR 022](../adr/022-two-workers-crud-api.md) (API só de CRUD) e no [ADR 024](../adr/024-separate-pipeline-and-execution-apis.md) (dois serviços). O fluxo com os workers está no [worker](worker.md); o Compose, na [implantação](deployment.md).
 
-**Responsabilidade única:** ler e gravar registros pelos repositórios. A API **não** seleciona pipelines, não executa workflows e não consome nem publica mensagens.
+**Responsabilidade:** cada serviço lê e grava os registros de **um** repositório. Nenhum dos dois seleciona pipelines, executa workflows ou consome e publica mensagens.
+
+| Serviço | Responsável por | Entrada | Porta padrão | Coleção | Quem chama |
+|---|---|---|---|---|---|
+| **Pipeline API** | Cadastro de pipelines | `python -m api.pipelines` | 8001 | `pipelines` | Worker 1; quem cadastra pipelines |
+| **Execution API** | `ExecutionRecord`: criação, estado, saídas, erro | `python -m api.executions` | 8002 | `executions` | Worker 1 (criar), Worker 2 (estado e resultado); quem consulta resultados |
 
 ## Peças
 
 | Peça | Onde | Papel |
 |---|---|---|
-| `create_app(pipelines, executions, pipeline_settings)` | `api/app.py` | Cria a API sobre os repositórios injetados |
-| `MongoPipelineRepository`, `MongoExecutionRepository` | `api/mongo.py` | Coleções `pipelines` e `executions`; `_id` = id do registro |
-| Entrada | `api/__main__.py` | `python -m api` (uvicorn + MongoDB) |
+| `create_pipeline_app(pipelines, pipeline_settings)` | `api/pipelines/app.py` | Pipeline API sobre o `PipelineRepository` injetado |
+| `MongoPipelineRepository` | `api/pipelines/mongo.py` | Coleção `pipelines`; `_id` = `pipeline_id` |
+| `create_execution_app(executions)` | `api/executions/app.py` | Execution API sobre o `ExecutionRepository` injetado; não conhece pipelines |
+| `MongoExecutionRepository` | `api/executions/mongo.py` | Coleção `executions`; `_id` = `execution_id` |
+| `RawBody`, `json_response`, `ConflictError`, `add_error_handlers`, `to_document`/`from_document`, `service_arguments` | `api/common.py` | Código comum: corpo bruto, respostas, erros → HTTP, documentos e configuração |
+| Entradas | `api/pipelines/__main__.py`, `api/executions/__main__.py` | uvicorn + MongoDB, uma coleção cada |
 | `PipelineRecord`, `PipelineRepository` | `mlops_workflows/repositories/` | Cadastro: `pipeline_id`, `config`, `active` |
 | `ExecutionRecord`, `ExecutionRepository` | `mlops_workflows/repositories/` | Execuções ([worker](worker.md)) |
 | `StartExecution`, `SucceedExecution`, `FailExecution` | `mlops_workflows/repositories/execution_update.py` | Corpos do `PATCH`, compartilhados com o cliente HTTP |
-| `PIPELINE_SETTINGS` | `mlops_workflows/pipelines/registry.py` | Pipelines que têm código e o modelo de parâmetros de cada um |
+| `PIPELINE_SETTINGS` | `mlops_workflows/pipelines/registry.py` | Pipelines que têm código e o modelo de parâmetros de cada um (só a Pipeline API usa) |
 
-## Endpoints
+## Pipeline API — endpoints
 
 | Método e caminho | Faz | Respostas |
 |---|---|---|
@@ -42,11 +52,18 @@ Decisões no [ADR 022](../adr/022-two-workers-crud-api.md). O fluxo completo com
 | `GET /pipelines/{id}` | Lê um | 200; 404 |
 | `PUT /pipelines/{id}` | Substitui (o id do corpo deve ser o da URL) | 200; 404; 409; 422 |
 | `DELETE /pipelines/{id}` | **Só desativa** (`active=false`); o histórico fica | 200; 404 |
+
+`/executions` não existe neste serviço (404, testado).
+
+## Execution API — endpoints
+
+| Método e caminho | Faz | Respostas |
+|---|---|---|
 | `POST /executions` | Cria uma execução `queued` (`ExecutionRecord`) | 201; 409 se o id existe ou o status não é `queued`; 422 |
 | `GET /executions/{id}` | Lê o registro: é assim que se consulta o resultado | 200; 404 |
 | `PATCH /executions/{id}` | Troca de status, discriminada por `status` (abaixo) | 200 com o registro; 404; 409; 422 |
 
-Execuções não têm `DELETE`.
+Execuções não têm `DELETE`, e `/pipelines` não existe neste serviço (404, testado).
 
 ### `PATCH /executions/{id}`
 
@@ -58,40 +75,57 @@ Execuções não têm `DELETE`.
 
 A regra de transição fica no repositório; a API só a expõe como atualização de estado.
 
-## Detalhes
+## Detalhes (valem para os dois serviços)
 
-- **Corpos como JSON bruto:** os registros são modelos Pydantic estritos. O FastAPI valida o corpo no modo Python, que recusa datas e enums em texto (422, verificado em 14/12/2026). Por isso a API lê com `model_validate_json` e responde com `model_dump_json`.
+- **Corpos como JSON bruto:** os registros são modelos Pydantic estritos. O FastAPI valida o corpo no modo Python, que recusa datas e enums em texto (422, verificado em 14/12/2026). Por isso as APIs leem com `model_validate_json` e respondem com `model_dump_json`.
 - **Endpoints síncronos (desde 15/12/2026):**
   - todos os endpoints são `def`, e o FastAPI os roda num conjunto de threads, onde as chamadas bloqueantes do `pymongo` não travam o laço de eventos;
-  - o corpo bruto é lido pela dependência assíncrona `raw_body` (`RawBody`), e a validação continua com `model_validate_json`;
-  - antes, os quatro endpoints com corpo eram `async` e chamavam o `pymongo` direto;
-  - verificado pela suíte (`tests/unit/api/test_app.py`) e pela [repetição do teste manual](worker.md#teste-manual-de-ponta-a-ponta-15122026): `PATCH` com campo extra → 422.
+  - o corpo bruto é lido pela dependência assíncrona `raw_body` (`RawBody`), e a validação continua com `model_validate_json`.
 - **MongoDB:**
+  - mesma instância e mesmo banco para os dois serviços; cada um recebe só a sua coleção;
   - o documento é o JSON do registro (datas em texto ISO), relido pelo mesmo modelo estrito;
   - `try_start` e as transições são `update_one` com filtro de status, atômicos no servidor, então valem para vários workers de execução.
-- **Erros de domínio → HTTP:** não encontrado → 404; `FileExistsError` e `ValueError` (transição inválida) → 409; `ValidationError` → 422.
+- **Erros de domínio → HTTP** (`add_error_handlers`): não encontrado → 404; `FileExistsError` e `ValueError` (transição inválida) → 409; `ValidationError` → 422.
+- **Importações da Execution API** (verificado em 16/12/2026, num processo à parte): não carrega o `onnxruntime` nem o `registry`, mas carrega o OpenCV, pela serialização das referências.
+- **Separação verificada nos serviços reais (16/12/2026):** `GET :8001/executions/x` → `404 {"detail": "Not Found"}` (a rota não existe), e `GET :8002/executions/x` → `404 {"detail": "Execution not found: x"}`.
+
+## Configuração
+
+Cada flag lê uma variável de ambiente e, sem ela, usa o padrão local (`service_arguments`):
+
+| Flag | Variável | Padrão |
+|---|---|---|
+| `--mongo-url` | `MONGODB_URL` | `mongodb://localhost:27017` |
+| `--database` | `MONGODB_DATABASE` | `mlops_workflows` |
+| `--host` | `API_HOST` | `127.0.0.1` |
+| `--port` | `API_PORT` | 8001 (Pipeline API) ou 8002 (Execution API) |
 
 ## Comandos
 
 ```bash
 uv sync --extra worker --extra api        # sincronizar só "api" removeria o pika
 docker run -d --name mongo -p 27017:27017 mongo:8
-uv run python -m api --mongo-url mongodb://localhost:27017 --database mlops_workflows
-curl -X POST http://127.0.0.1:8000/pipelines -H 'content-type: application/json' -d '{
+# um terminal para cada serviço
+uv run python -m api.pipelines            # http://127.0.0.1:8001
+uv run python -m api.executions           # http://127.0.0.1:8002
+curl -X POST http://127.0.0.1:8001/pipelines -H 'content-type: application/json' -d '{
   "pipeline_id": "blood-cells",
   "config": {"detector": {"model_path": "/caminho/best.onnx"},
              "counted_classes": ["RBC", "WBC", "Platelets"]}}'
-curl http://127.0.0.1:8000/executions/<execution_id>
+curl http://127.0.0.1:8002/executions/<execution_id>
 ```
 
-**`class_names` é opcional.** Sem ele, o detector lê os nomes dos metadados do ONNX. Com o `best.onnx` do BCCD, a ordem `["Platelets", "RBC", "WBC"]`, que estava neste exemplo até 15/12/2026, rotulou as hemácias como plaquetas, sem erro (teste manual de 15/12/2026). Desde o [ADR 023](../adr/023-yolo-class-names-checked-against-metadata.md), o detector recusa um `class_names` diferente dos metadados. A API não carrega o modelo, então ainda aceita esse cadastro (201); o erro aparece na execução, que termina `failed` com a mensagem.
+Com o Compose, veja a [implantação](deployment.md).
 
-A documentação interativa do FastAPI fica em `http://127.0.0.1:8000/docs`. Ela não mostra os corpos, porque a API lê o JSON bruto.
+**`class_names` é opcional.** Sem ele, o detector lê os nomes dos metadados do ONNX. Com o `best.onnx` do BCCD, a ordem `["Platelets", "RBC", "WBC"]`, que estava neste exemplo até 15/12/2026, rotulou as hemácias como plaquetas, sem erro (teste manual de 15/12/2026). Desde o [ADR 023](../adr/023-yolo-class-names-checked-against-metadata.md), o detector recusa um `class_names` diferente dos metadados. A Pipeline API não carrega o modelo, então ainda aceita esse cadastro (201); o erro aparece na execução, que termina `failed` com a mensagem.
+
+A documentação interativa do FastAPI fica em `/docs` de cada serviço (`http://127.0.0.1:8001/docs`, `http://127.0.0.1:8002/docs`). Ela não mostra os corpos, porque as APIs leem o JSON bruto.
 
 ## Testes
 
-- `tests/unit/api/test_app.py`: CRUD, códigos de erro, desativação, validação dos parâmetros e ida e volta do registro estrito. Usa `TestClient`, um fake de pipelines em memória e o `JsonFileExecutionRepository` (fixture `local_api` em `tests/conftest.py`).
-- `tests/integration/api/test_mongo_repositories.py` (`real_mongo`): CRUD, transições e `try_start` concorrente com 8 threads. Pulado sem `MONGODB_URL`. **Verificado em 15/12/2026 com o `mongo:8` em Docker: 5 passed.**
+- `tests/unit/api/test_pipeline_app.py` e `tests/unit/api/test_execution_app.py`: CRUD, códigos de erro, desativação, validação dos parâmetros, ida e volta do registro estrito, e cada serviço sem as rotas do outro. Usam o fixture `local_apis` de `tests/conftest.py`: dois `TestClient`, cada um com o seu `base_url`, sobre um fake de pipelines em memória e o `JsonFileExecutionRepository`.
+- `tests/unit/api/test_service_arguments.py`: portas padrão de cada serviço, variáveis de ambiente e precedência das flags.
+- `tests/integration/api/test_mongo_repositories.py` (`real_mongo`): CRUD, transições e `try_start` concorrente com 8 threads. É pulado sem `MONGODB_URL`. **Verificado com o `mongo:8` em Docker: 5 passed** em 15/12/2026 e de novo em 16/12/2026, depois da separação.
 
   ```bash
   MONGODB_URL=mongodb://localhost:27017 uv run python -m pytest -m real_mongo tests/integration/api
@@ -100,8 +134,9 @@ A documentação interativa do FastAPI fica em `http://127.0.0.1:8000/docs`. Ela
 ## Limitações
 
 - Sem autenticação nem paginação.
+- **Mesmo MongoDB e mesmo banco** para os dois serviços ([ADR 024](../adr/024-separate-pipeline-and-execution-apis.md#consequências-e-limitações)).
 - **Qualquer `ValueError` vira 409.** Um erro interno que levante `ValueError` aparece como conflito, não como 500. Mantido por decisão do usuário em 15/12/2026.
-- **A API importa o `onnxruntime` e o OpenCV**, sem carregar modelo, pela cadeia `registry` → `blood_cells` → `yolo_detector` (para usar o `YoloDetectorConfig`). Mantido por decisão do usuário em 15/12/2026.
-- `PIPELINE_SETTINGS` (API) e `FACTORIES` (Worker 2) são dois mapas com as mesmas chaves. Desde 15/12/2026, `test_the_api_accepts_only_pipelines_the_worker_can_build` confere que elas coincidem.
+- **A Pipeline API importa o `onnxruntime` e o OpenCV**, sem carregar modelo, pela cadeia `registry` → `blood_cells` → `yolo_detector` (para usar o `YoloDetectorConfig`). Mantido por decisão do usuário em 15/12/2026. A Execution API importa só o OpenCV.
+- `PIPELINE_SETTINGS` (Pipeline API) e `FACTORIES` (Worker 2) são dois mapas com as mesmas chaves. Desde 15/12/2026, `test_the_api_accepts_only_pipelines_the_worker_can_build` confere que elas coincidem.
 - O `/docs` do FastAPI não descreve os corpos.
 - O `TestClient` do Starlette 1.10 avisa que o `httpx` está obsoleto para ele; os testes passam.

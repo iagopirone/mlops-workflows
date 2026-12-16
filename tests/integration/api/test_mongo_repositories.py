@@ -14,7 +14,8 @@ import pytest
 
 pymongo = pytest.importorskip("pymongo")
 
-from api.mongo import MongoExecutionRepository, MongoPipelineRepository
+from api.executions.mongo import MongoExecutionRepository
+from api.pipelines.mongo import MongoPipelineRepository
 from mlops_workflows.artifacts.detection.detection_reference import (
     DetectionReference,
 )

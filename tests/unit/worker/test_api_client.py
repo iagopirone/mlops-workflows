@@ -44,9 +44,9 @@ def answering(status_code: int) -> httpx.Client:
     )
 
 
-def test_records_round_trip_through_the_api(local_api):
+def test_records_round_trip_through_the_api(local_apis):
     """Create, start, finish and read a record over HTTP."""
-    repository = HttpExecutionRepository(local_api.client)
+    repository = HttpExecutionRepository(local_apis.execution_client)
     detections = DetectionReference(name="detections", location="/out/d.json")
 
     repository.create(make_record())
@@ -59,17 +59,17 @@ def test_records_round_trip_through_the_api(local_api):
     assert [output.to_reference() for output in record.outputs] == [detections]
 
 
-def test_a_repeated_create_raises_file_exists(local_api):
+def test_a_repeated_create_raises_file_exists(local_apis):
     """Keep the error the contract names for a repeated id."""
-    repository = HttpExecutionRepository(local_api.client)
+    repository = HttpExecutionRepository(local_apis.execution_client)
     repository.create(make_record())
 
     with pytest.raises(FileExistsError):
         repository.create(make_record())
 
 
-def test_unknown_executions_raise_not_found(local_api):
-    repository = HttpExecutionRepository(local_api.client)
+def test_unknown_executions_raise_not_found(local_apis):
+    repository = HttpExecutionRepository(local_apis.execution_client)
 
     with pytest.raises(ExecutionNotFoundError):
         repository.get("missing")
@@ -77,17 +77,17 @@ def test_unknown_executions_raise_not_found(local_api):
         repository.try_start("missing")
 
 
-def test_an_invalid_transition_raises_value_error(local_api):
+def test_an_invalid_transition_raises_value_error(local_apis):
     """Finishing an execution that never started is refused."""
-    repository = HttpExecutionRepository(local_api.client)
+    repository = HttpExecutionRepository(local_apis.execution_client)
     repository.create(make_record())
 
     with pytest.raises(ValueError):
         repository.mark_succeeded("exec01", ())
 
 
-def test_a_queued_execution_can_be_failed(local_api):
-    repository = HttpExecutionRepository(local_api.client)
+def test_a_queued_execution_can_be_failed(local_apis):
+    repository = HttpExecutionRepository(local_apis.execution_client)
     repository.create(make_record())
 
     repository.mark_failed("exec01", "Not published")
@@ -95,14 +95,26 @@ def test_a_queued_execution_can_be_failed(local_api):
     assert repository.get("exec01").status is ExecutionStatus.FAILED
 
 
-def test_pipelines_are_read_and_missing_ones_raise_not_found(local_api):
+def test_pipelines_are_read_and_missing_ones_raise_not_found(local_apis):
     record = PipelineRecord(pipeline_id="blood-cells", config={"a": 1})
-    local_api.pipelines.create(record)
-    pipelines = HttpPipelineRepository(local_api.client)
+    local_apis.pipelines.create(record)
+    pipelines = HttpPipelineRepository(local_apis.pipeline_client)
 
     assert pipelines.get("blood-cells") == record
     with pytest.raises(PipelineNotFoundError):
         pipelines.get("people")
+
+
+def test_each_repository_needs_its_own_service(local_apis):
+    """A repository wired to the other API gets 404, not a record (ADR 024)."""
+    local_apis.pipelines.create(
+        PipelineRecord(pipeline_id="blood-cells", config={"a": 1})
+    )
+
+    with pytest.raises(PipelineNotFoundError):
+        HttpPipelineRepository(local_apis.execution_client).get("blood-cells")
+    with pytest.raises(ExecutionNotFoundError):
+        HttpExecutionRepository(local_apis.pipeline_client).get("exec01")
 
 
 @pytest.mark.parametrize("status_code", [500, 503])

@@ -17,7 +17,7 @@ sources:
   title: Código, testes e execuções locais
 ---
 
-# Handoff — última atualização: 15/12/2026
+# Handoff — última atualização: 16/12/2026
 
 > Leia este arquivo primeiro. Depois: [status](references/status.md), [log](log.md), as [invariantes](references/invariants.md) e a página técnica da tarefa em curso (índice em [index](index.md)). Regras da documentação: `docs/CLAUDE.md` e [diretrizes OKF](references/okf-guidelines.md). **Modo de trabalho: planejar → executar → validar → documentar, com aprovação do usuário antes de executar.** **O código é a fonte de verdade**; se divergir deste texto, confie no código e corrija este arquivo.
 
@@ -55,9 +55,15 @@ Workflow modular de inferência de ML em Python, com componentes intercambiávei
   - o `StepSelector`, o `InvalidExecutionStateError` e o `ComponentExecutor` foram **removidos** (o [ADR 013](adr/013-step-selection.md) foi substituído).
   - Veja [WorkflowRunner e execução das etapas](references/workflow-runner.md).
 
-## 3. Estado do Git (14/12/2026)
+## 3. Estado do Git (16/12/2026)
 
-- **Branch atual: `feature/dois-workers-api`**, criada em 14/12/2026 a partir da `feature/worker` (`323e75d`, PR #20), com autorização (plano aprovado).
+- **Branch atual: `feature/separa-apis`**, criada em 15/12/2026 (conferido no `git reflog`) a partir da `feature/dois-workers-api` (`d086d16`, PR #21), com autorização (plano aprovado).
+- **16/12/2026:** o trabalho do [ADR 024](adr/024-separate-pipeline-and-execution-apis.md) foi commitado num commit só, enviado ao `origin` (`git push -u origin feature/separa-apis`) e aberto como PR empilhado com base `feature/dois-workers-api` (#21), com autorização do usuário. Confira o hash com `git log -1` e o número com `gh pr list --head feature/separa-apis`. Os outros PRs não foram tocados.
+- A alteração do usuário no `CLAUDE.md` ficou **fora do commit** e continua local, sem ser tocada.
+
+Estado em 15/12/2026:
+
+- **Branch: `feature/dois-workers-api`**, criada em 14/12/2026 a partir da `feature/worker` (`323e75d`, PR #20), com autorização (plano aprovado).
 - **15/12/2026:** o trabalho dos ADRs 022 e 023 foi commitado, enviado ao `origin` e aberto como PR empilhado sobre o #20, com autorização. Confira o hash com `git log -1` e o número com `gh pr list`.
 - A alteração do usuário no `CLAUDE.md`, anterior à branch, ficou **fora do commit**, sem ser descartada (continua como alteração local).
 
@@ -174,6 +180,31 @@ Estado anterior (19/11/2026):
   - separar a pesquisa do MIRAGE e a revisão do parser em relatórios (opcional, ver [plano da reorganização](plans/2026-11-18-plan-docs-restructure.md)).
 
 ## 6. Última tarefa executada
+
+**16/12/2026 (tarde) — verificação real, Docker Compose e versionamento**, mesma branch ([ADR 024, Verificação](adr/024-separate-pipeline-and-execution-apis.md#verificação-16122026), [log](log.md#2026-12-16)):
+
+- Teste manual com os processos locais (duas APIs, dois workers, RabbitMQ, Mongo, YOLO real): `succeeded`, 17 detecções. O Worker 2 só chamou a Execution API.
+- Docker Compose 2.26.1 (pacote Debian, instalado pelo usuário): `config` válido, build, seis serviços de pé e o mesmo fluxo `succeeded`, com o `detections.json` idêntico. Nenhuma dependência de sistema faltou na imagem.
+- Testes: 657 passed + 12 skipped; `real_model` + `real_mongo` + `real_broker` 12 passed; experimentos 332 + 1 skipped.
+- Evidências fora do Git: `outputs/e2e/2026-12-16-split-apis-manual/` e `outputs/e2e/2026-12-16-split-apis-compose/`. O banco `mlops_workflows_e2e` (no contêiner `mongo`) e o volume `mlops-workflows_mongo-data` foram mantidos e podem ser removidos com autorização.
+- Commit, push e PR empilhado sobre o #21.
+
+**16/12/2026 — CONCLUÍDO, branch `feature/separa-apis`: Pipeline API e Execution API separadas** ([ADR 024](adr/024-separate-pipeline-and-execution-apis.md), [plano](plans/2026-12-16-plan-split-apis.md), [log](log.md#2026-12-16)).
+
+- A API única virou dois serviços:
+  - **Pipeline API:** `python -m api.pipelines`, porta 8001, coleção `pipelines`;
+  - **Execution API:** `python -m api.executions`, porta 8002, coleção `executions`.
+
+  Os dois têm o código comum em `api/common.py`. Endpoints, corpos e erros iguais aos de antes.
+- **Workers:** o Worker 1 cria dois clientes (`--pipeline-api-url`, `--execution-api-url`), e o Worker 2 só o da Execution API. O `--api-url` saiu. As flags leem `PIPELINE_API_URL`, `EXECUTION_API_URL`, `RABBITMQ_URL` e `DATA_DIR`; nas APIs, `MONGODB_URL`, `MONGODB_DATABASE`, `API_HOST` e `API_PORT`. Os `Http*Repository`, os handlers, as filas e a construção dos pipelines não mudaram.
+- **Docker:** `Dockerfile` único, `.dockerignore` e `docker-compose.yml` com 6 serviços ([implantação](references/deployment.md)).
+- **Validação:**
+  - suíte 657 passed + 12 skipped; experimentos 332 + 1 skipped;
+  - Ruff com `api` e `worker` OK;
+  - `real_mongo` + `real_broker`: 9 passed (autorizado).
+  - Os itens que ficaram pendentes nessa etapa (`real_model`, teste manual e Compose) foram verificados à tarde (acima).
+
+**15/12/2026:**
 
 **15/12/2026 — verificação com serviços reais (sem commit), mesma branch:** `real_mongo` **5 passed** (`mongo:8`); teste manual de ponta a ponta com MongoDB, RabbitMQ, os dois workers e o YOLO real → `succeeded`, 17 detecções (15 RBC, 1 WBC, 1 Platelets). O exemplo de cadastro da [API](references/api.md#comandos) trocava os rótulos (`class_names` fora da ordem do modelo) e foi corrigido. Depois, a pedido do usuário: o `YoloDetector` recusa `class_names` diferente dos metadados ([ADR 023](adr/023-yolo-class-names-checked-against-metadata.md)); 643 passed + 12 skipped; 3 `real_model` passed. As evidências estão em `outputs/e2e/2026-12-15-two-workers-manual/` (fora do Git), e o banco `mlops_workflows_e2e` foi removido. A revisão da branch deixou 5 propostas no [log](log.md#2026-12-15). Antes do commit, por decisão do usuário:
 - feitas as propostas 1 (teste dos mapas) e 2 (endpoints `def`);
@@ -326,6 +357,12 @@ Veja o [log](log.md) para o histórico completo.
 - **Formatação:** o `ruff format --check` (via `ruff_files`, veja `CLAUDE.md`) também verifica blocos de código Python dentro dos `.md`. Escreva exemplos já formatados.
 - `examples/demo_detection.py` desenha as caixas por conta própria, repetindo o que o visualizador faz. Não foi alterado.
 - `domain.py` foi removido em 14/12/2026. O `PipelineRepository` (cadastro) está em `mlops_workflows/repositories/`, e o `Event` em `mlops_workflows/event/`.
+- **ADR 024 (16/12/2026):**
+  - o mesmo MongoDB e o mesmo banco servem às duas APIs;
+  - a Execution API ainda importa o OpenCV;
+  - no Compose, os caminhos do cadastro e do evento são os de dentro do contêiner;
+  - a imagem roda como root, então as saídas no volume do host ficam com dono root;
+  - no contêiner, as datas ficam em UTC.
 - **ADR 023 (15/12/2026):** a API aceita um cadastro com `class_names` errado (201); o erro só aparece na execução, que termina `failed`.
 - **Limitações do ADR 022 (14/12/2026):**
   - um registro pode ficar `queued` sem publicação se o Worker 1 cair entre as duas operações;
@@ -348,6 +385,13 @@ Veja o [log](log.md) para o histórico completo.
   Veja o [plano](plans/2026-12-04-plan-integration-tests.md#7-problemas-arquiteturais-registrados-não-resolvidos).
 
 ## 9. Próxima ação concreta
+
+**Agora (16/12/2026):** a separação das APIs foi verificada com os serviços reais e pelo Docker Compose, e está no PR empilhado sobre o #21. Próximos passos, só com autorização:
+1. revisão dos PRs na ordem #20 → #21 → PR da `feature/separa-apis`. Nenhum merge sem autorização;
+2. pendências registradas: imagem rodando como root (saídas com dono root no volume) e datas em UTC no contêiner;
+3. **a generalização da construção dos pipelines está em discussão arquitetural com o usuário.** Não implementar antes de um plano aprovado.
+
+**Antes (15/12/2026):**
 
 **Agora (14/12/2026):** os dois workers, a API CRUD e o MongoDB estão implementados na `feature/dois-workers-api` (criada a partir da `feature/worker`, `323e75d`), **sem commit** ([ADR 022](adr/022-two-workers-crud-api.md), [worker](references/worker.md), [API](references/api.md)). Testes: 634 passed + 11 skipped; 4 `real_broker` passed; **15/12/2026:** 5 `real_mongo` passed e teste manual de ponta a ponta com o YOLO real OK. Próximos passos, com autorização:
 1. ~~MongoDB real, teste manual, conferência de `class_names` e propostas 1 e 2~~ feitos em 15/12/2026. Viraram limitações registradas: o 409 para qualquer `ValueError`, o `PreparationHandler` dependendo de classe concreta e a importação do `onnxruntime` pela API;
@@ -446,6 +490,7 @@ Histórico da frente anterior:
 
 ## 10. Arquivos para retomar
 
+- Duas APIs (16/12/2026): `api/common.py`, `api/pipelines/`, `api/executions/`, `worker/{connection,preparation,execution,submit}.py`, `Dockerfile`, `docker-compose.yml`, `tests/conftest.py` (`local_apis`), `tests/unit/api/`, `tests/unit/worker/test_entry_points.py`, ADR 024 e [implantação](references/deployment.md).
 - Itens 6, 8 e 7 (10/12/2026): `mlops_workflows/components/interface.py`, `mlops_workflows/pipeline/{step,pipeline}.py`, `mlops_workflows/execution/{execution,pipeline_builder}.py`, `mlops_workflows/domain.py`, `tests/unit/pipeline/test_pipeline_data_flow.py`, `tests/unit/execution/`, `tests/integration/workflow_runner/test_execution_flow.py`, ADRs 017–019.
 - Evento (VISRES-303, 07/12/2026): `mlops_workflows/event/event.py`, `mlops_workflows/domain.py`, `tests/unit/event/test_event.py`, [evento de entrada](references/event.md).
 - Visão geral para o time (02/12/2026): `docs/diagrams/architecture-overview.md`.

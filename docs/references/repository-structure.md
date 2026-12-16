@@ -53,8 +53,13 @@ mlops-workflows/
 │       ├── visual_question_answering/ # VisualQuestionAnswerer + component (nc)
 │       ├── text_detection_parsing/    # TextDetectionParser + component (nc)
 │       └── class_counting/            # ClassCountingComponent (nc, 23/11/2026)
-├── worker/                            # dois workers (ADR 022): preparation_handler/preparation (Worker 1), execution_handler/execution (Worker 2), api_client, pipeline_factory, rabbitmq, submit
-├── api/                               # API FastAPI só de CRUD: app.py, mongo.py (MongoDB), __main__.py (14/12/2026, ADR 022)
+├── worker/                            # dois workers (ADR 022): preparation_handler/preparation (Worker 1: duas APIs), execution_handler/execution (Worker 2: só Execution API), api_client, connection (flags e variáveis), pipeline_factory, rabbitmq, submit
+├── api/                               # duas APIs FastAPI (ADR 024, 16/12/2026; antes uma só, ADR 022)
+│   ├── common.py                      # corpo bruto, respostas, erros → HTTP, documentos Mongo, flags/variáveis
+│   ├── pipelines/                     # Pipeline API: app.py, mongo.py (coleção pipelines), __main__.py (porta 8001)
+│   └── executions/                    # Execution API: app.py, mongo.py (coleção executions), __main__.py (porta 8002)
+├── Dockerfile, .dockerignore          # uma imagem para as duas APIs e os dois workers (ADR 024)
+├── docker-compose.yml                 # mongo, rabbitmq, pipeline-api, execution-api, worker-preparation, worker-execution (ADR 024)
 ├── examples/demo_detection.py
 ├── examples/demo_class_counting.py    # contagem a partir de um JSON de detecções ou do YOLO (nc, 23/11/2026)
 ├── experiments/mirage/              # prova de conceito isolada: run_poc.py, evaluate_detections.py, prompts/, tests/, ruff.toml, README (nc)
@@ -62,8 +67,8 @@ mlops-workflows/
 ├── experiments/qwen3vl/             # Qwen3-VL-2B GGUF com llama.cpp: run_qwen.py (stdlib, teto de memória), render.py, adaptador, tests/ (nc, 18/11/2026)
 ├── experiments/florence2/           # Florence-2 isolado: venv próprio, run_florence.py, render.py, adaptador, tests/ (nc, 18/11/2026)
 ├── tests/
-│   ├── conftest.py                    # fixtures comuns: relatório e detections (R1, 04/12/2026); local_api e InMemoryPipelineRepository (14/12/2026)
-│   ├── unit/api/, integration/api/    # API em processo; repositórios MongoDB reais (real_mongo) (14/12/2026)
+│   ├── conftest.py                    # fixtures comuns: relatório e detections (R1, 04/12/2026); local_apis (as duas APIs em processo, 16/12/2026) e InMemoryPipelineRepository (14/12/2026)
+│   ├── unit/api/, integration/api/    # Pipeline API e Execution API em processo, flags/variáveis; repositórios MongoDB reais (real_mongo)
 │   ├── unit/worker/, integration/worker/   # handlers, cliente HTTP, adaptador pika, fluxo dos dois workers, RabbitMQ real (real_broker)
 │   ├── unit/artifacts/{image,video,text,detection,report,class_count}/   # regras das classes (validação, retorno)
 │   ├── unit/components/{object_detection,detection_visualization,visual_question_answering,text_detection_parsing,class_counting}/

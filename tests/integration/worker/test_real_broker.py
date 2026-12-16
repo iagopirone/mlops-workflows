@@ -71,10 +71,10 @@ def delete_queues(channel, *queues: str) -> None:
         channel.queue_delete(dead_letter_queue(queue))
 
 
-def test_an_event_runs_through_both_queues(local_api, tmp_path):
+def test_an_event_runs_through_both_queues(local_apis, tmp_path):
     """Event → events → Worker 1 → executions → Worker 2 → succeeded record."""
     settings = unique_settings()
-    local_api.pipelines.create(
+    local_apis.pipelines.create(
         PipelineRecord(
             pipeline_id="blood-cells",
             config={"detector": {"model_path": "/models/best.onnx"}},
@@ -94,12 +94,12 @@ def test_an_event_runs_through_both_queues(local_api, tmp_path):
         declare_work_queue(channel, settings.event_queue, settings.delivery_limit)
         declare_work_queue(channel, settings.execution_queue, settings.delivery_limit)
         preparation = PreparationHandler(
-            HttpPipelineRepository(local_api.client),
-            HttpExecutionRepository(local_api.client),
+            HttpPipelineRepository(local_apis.pipeline_client),
+            HttpExecutionRepository(local_apis.execution_client),
             RabbitMqExecutionPublisher(connection, channel, settings),
         )
         execution = ExecutionHandler(
-            HttpExecutionRepository(local_api.client),
+            HttpExecutionRepository(local_apis.execution_client),
             tmp_path / "outputs",
             lambda pipeline_id, config: create_builder(
                 pipeline_id,
@@ -137,7 +137,7 @@ def test_an_event_runs_through_both_queues(local_api, tmp_path):
         timeout.cancel()
 
         assert len(executed) == 1
-        record = local_api.executions.get(executed[0])
+        record = local_apis.executions.get(executed[0])
         assert record.status is ExecutionStatus.SUCCEEDED
         for queue in (settings.event_queue, settings.execution_queue):
             declared = channel.queue_declare(queue, passive=True)

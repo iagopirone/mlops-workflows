@@ -1,0 +1,107 @@
+# Pipeline API, Execution API, both workers, MongoDB and RabbitMQ (ADR 024).
+#
+#   docker compose up --build
+#
+# Paths inside the containers: models under /models (HOST_MODEL_DIR on the
+# host, default ./models), images and outputs under /data (HOST_DATA_DIR,
+# default ./data). A pipeline's model_path and an event's image must use
+# these container paths. Publish an event with:
+#
+#   docker compose run --rm worker-execution python -m worker.submit \
+#       --pipeline-id blood-cells --image /data/in.jpg --shop shop01 --sensor cam01
+
+x-app: &app
+  build: .
+  image: mlops-workflows:local
+  restart: unless-stopped
+
+x-mongo-env: &mongo-env
+  MONGODB_URL: mongodb://mongo:27017
+  MONGODB_DATABASE: ${MONGODB_DATABASE:-mlops_workflows}
+  API_HOST: 0.0.0.0
+
+services:
+  mongo:
+    image: mongo:8
+    # No host port: the services reach it on the Compose network, and a
+    # standalone container may already hold 27017 on the host.
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    # No host ports, for the same reason; publish 15672 in an override file
+    # to open the management panel.
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 10s
+      retries: 12
+
+  # Pipeline registrations only: the "pipelines" collection.
+  pipeline-api:
+    <<: *app
+    command: ["python", "-m", "api.pipelines"]
+    environment:
+      <<: *mongo-env
+      API_PORT: "8001"
+    ports:
+      - "8001:8001"
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+  # Execution records only: the "executions" collection.
+  execution-api:
+    <<: *app
+    command: ["python", "-m", "api.executions"]
+    environment:
+      <<: *mongo-env
+      API_PORT: "8002"
+    ports:
+      - "8002:8002"
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+  # Worker 1: reads pipelines from the Pipeline API, creates executions
+  # through the Execution API.
+  worker-preparation:
+    <<: *app
+    command: ["python", "-m", "worker.preparation"]
+    environment:
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/%2F
+      PIPELINE_API_URL: http://pipeline-api:8001
+      EXECUTION_API_URL: http://execution-api:8002
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      pipeline-api:
+        condition: service_started
+      execution-api:
+        condition: service_started
+
+  # Worker 2: reaches only the Execution API.
+  worker-execution:
+    <<: *app
+    command: ["python", "-m", "worker.execution"]
+    environment:
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/%2F
+      EXECUTION_API_URL: http://execution-api:8002
+      DATA_DIR: /data
+    volumes:
+      - ${HOST_DATA_DIR:-./data}:/data
+      - ${HOST_MODEL_DIR:-./models}:/models:ro
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      execution-api:
+        condition: service_started
+
+volumes:
+  mongo-data:
