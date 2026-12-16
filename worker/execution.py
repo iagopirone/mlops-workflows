@@ -1,12 +1,15 @@
 """Start the execution worker (Worker 2).
 
 Consumes ``{"execution_id": ...}`` requests from the ``executions`` queue,
-runs each pipeline and updates its record through the API::
+runs each pipeline and updates its record through the Execution API (the
+only API this worker reaches)::
 
     uv run --extra worker python -m worker.execution --data-dir data
 """
 
+import argparse
 import logging
+import os
 from pathlib import Path
 
 import httpx
@@ -18,18 +21,27 @@ from worker.execution_handler import ExecutionHandler
 from worker.rabbitmq import RabbitMqSettings, declare_work_queue
 
 
-def main() -> None:
-    logging.basicConfig(level=logging.INFO)
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Read the broker, the Execution API and the data directory."""
     parser = common_arguments(__doc__)
+    data_dir = os.environ.get("DATA_DIR")
     parser.add_argument(
         "--data-dir",
         type=Path,
-        required=True,
-        help="Holds outputs/<shop>/<sensor>/<execution_id>/.",
+        default=data_dir,
+        required=data_dir is None,
+        help="Holds outputs/<shop>/<sensor>/<execution_id>/ (default: DATA_DIR).",
     )
-    args = parser.parse_args()
+    return parser.parse_args(argv)
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO)
+    args = parse_args()
     settings = RabbitMqSettings(url=args.amqp_url)
-    client = httpx.Client(base_url=args.api_url, timeout=DEFAULT_TIMEOUT_SECONDS)
+    client = httpx.Client(
+        base_url=args.execution_api_url, timeout=DEFAULT_TIMEOUT_SECONDS
+    )
 
     connection = pika.BlockingConnection(pika.URLParameters(settings.url))
     channel = connection.channel()

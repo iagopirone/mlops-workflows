@@ -1,4 +1,4 @@
-"""Run an event through both workers and the API, without RabbitMQ.
+"""Run an event through both workers and both APIs, without RabbitMQ.
 
 The queue between the workers is a list: the preparation worker publishes
 into it, and the execution worker handles what it holds. Both workers reach
@@ -65,10 +65,13 @@ def fake_builder(pipeline_id, config):
     )
 
 
-def test_an_event_ends_as_a_succeeded_record(local_api, tmp_path):
-    """Event → Worker 1 → queue → Worker 2 → record read from the API."""
+def test_an_event_ends_as_a_succeeded_record(local_apis, tmp_path):
+    """Event → Worker 1 → queue → Worker 2 → record read from the Execution API.
+
+    Worker 1 gets both API clients; Worker 2 only the Execution API's.
+    """
     registration = PipelineRecord(pipeline_id="blood-cells", config=CONFIG)
-    response = local_api.client.post(
+    response = local_apis.pipeline_client.post(
         "/pipelines",
         content=registration.model_dump_json(),
         headers={"content-type": "application/json"},
@@ -82,12 +85,12 @@ def test_an_event_ends_as_a_succeeded_record(local_api, tmp_path):
     )
     queue = ListQueue()
     preparation = PreparationHandler(
-        HttpPipelineRepository(local_api.client),
-        HttpExecutionRepository(local_api.client),
+        HttpPipelineRepository(local_apis.pipeline_client),
+        HttpExecutionRepository(local_apis.execution_client),
         queue,
     )
     execution = ExecutionHandler(
-        HttpExecutionRepository(local_api.client),
+        HttpExecutionRepository(local_apis.execution_client),
         tmp_path / "outputs",
         fake_builder,
     )
@@ -99,7 +102,7 @@ def test_an_event_ends_as_a_succeeded_record(local_api, tmp_path):
     assert execution.handle_message(message) is Outcome.ACK  # redelivery
 
     execution_id = ExecutionMessage.model_validate_json(message).execution_id
-    record = local_api.client.get(f"/executions/{execution_id}").json()
+    record = local_apis.execution_client.get(f"/executions/{execution_id}").json()
     assert record["status"] == ExecutionStatus.SUCCEEDED
     assert record["pipeline_config"] == CONFIG
     assert {output["name"] for output in record["outputs"]} == {

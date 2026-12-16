@@ -199,7 +199,7 @@ class PipelineRepository(ABC):  # cadastro: PipelineRecord(pipeline_id, config, 
 ```
 
 - `SerializedReference` e `SerializedEvent` fazem ida e volta por JSON mantendo a classe da referência ([ADR 020](../adr/020-reference-serialization.md)).
-- Implementações: `JsonFileExecutionRepository` (local), `MongoExecutionRepository` e `MongoPipelineRepository` (API) e `HttpExecutionRepository` (workers, pela API).
+- Implementações: `JsonFileExecutionRepository` (local), `MongoExecutionRepository` (Execution API) e `MongoPipelineRepository` (Pipeline API), e `HttpExecutionRepository` e `HttpPipelineRepository` (workers, cada um pelo cliente da sua API; [ADR 024](../adr/024-separate-pipeline-and-execution-apis.md)).
 - A fila `events` leva um `SerializedEvent`, e a fila `executions` leva um `ExecutionMessage` (só o `execution_id`). `PreparationHandler.handle(body)` e `ExecutionHandler.handle_message(body)` devolvem `ACK`, `RETRY` ou `DEAD_LETTER` ([ADR 021](../adr/021-worker-rabbitmq.md), [ADR 022](../adr/022-two-workers-crud-api.md), [worker](worker.md), [API](api.md)).
 
 ## Interfaces de modelo (injetadas pelo construtor)

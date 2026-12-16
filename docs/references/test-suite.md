@@ -38,10 +38,30 @@ sources:
 - **Dados de exemplo compartilhados:** quando dois arquivos precisam dos mesmos objetos de exemplo, eles ficam no `conftest.py` do menor escopo comum aos dois e são expostos como fixtures (sem `__init__.py`, os testes não importam módulos irmãos). Nenhuma fixture compartilhada é `autouse`. Exemplos:
   - `tests/conftest.py` (desde a reclassificação de 04/12/2026; antes em `tests/unit/artifacts/report/conftest.py`): `make_run`, `make_evaluation` e `make_report` (fábricas que devolvem objetos válidos e aceitam só os campos que o teste muda), `yolo_model`, `qwen_model`, `passed_checks` e `sha256`, usados pelos testes de unidade e de integração do relatório, e `detections`, usada pelos dois arquivos `test_detection_content.py`;
   - `tests/integration/workflow_runner/conftest.py`: o pipeline de detecção dos testes do runner;
-  - `tests/conftest.py` (14/12/2026): `local_api`, a API em processo (`TestClient`, que é um `httpx.Client`) sobre o `InMemoryPipelineRepository` de teste e o `JsonFileExecutionRepository`, usada pelos testes de `api/` e `worker/`.
+  - `tests/conftest.py` (14/12/2026; desde 16/12/2026, `local_apis`): **as duas APIs em processo**, cada uma com o seu `TestClient` (que é um `httpx.Client`) e o seu `base_url` (`http://pipeline-api`, `http://execution-api`). Elas rodam sobre o `InMemoryPipelineRepository` de teste e o `JsonFileExecutionRepository`. O fixture expõe `pipeline_client`, `execution_client`, `pipelines` e `executions` e é usado pelos testes de `api/` e `worker/`. Um repositório apontado para o serviço errado recebe 404.
 - **Configuração:** `pyproject.toml` define `testpaths = ["tests"]` e `--import-mode=importlib`; não há `__init__.py` nos testes.
 - **`tests/unit/scripts/`** (18/11/2026): testes do validador `scripts/okf_lint.py`. Um deles (`test_real_docs_bundle_is_valid`) valida o `docs/` real, então **uma documentação quebrada (link, índice ou frontmatter) faz a suíte falhar**.
 - **Regra:** nunca carregar o MIRAGE em testes automatizados. Um teste real futuro deverá ser pulado quando não estiver configurado, como o do ONNX.
+
+## Resultados verificados em 16/12/2026 (Pipeline API e Execution API, ADR 024)
+
+Branch `feature/separa-apis`, sem commit. Comandos canônicos do ambiente local.
+
+| Comando | Resultado |
+|---|---|
+| Suíte principal | **657 passed, 12 skipped** (antes 645 + 12). Pulados: 5 `real_mongo`, 4 `real_broker`, 3 `real_model` |
+| Experimentos | 332 passed, 1 skipped (inalterado) |
+| Ruff `check --no-fix` e `format --check` (`mlops_workflows tests scripts examples docs api worker`) | OK |
+| `-m "real_mongo or real_broker"` (contêineres `mongo:8` e RabbitMQ de 15/12/2026, autorizado, fora do sandbox) | **9 passed** (5 `real_mongo`, 4 `real_broker`), inclusive o fluxo pelas duas filas reais com o `local_apis` |
+| `-m "real_model or real_mongo or real_broker"` com o `best.onnx`, o Mongo e o RabbitMQ (repetido depois do Compose) | **12 passed** (3 `real_model`, 5 `real_mongo`, 4 `real_broker`) |
+| `docker compose config` (Compose 2.26.1, pacote Debian) | Válido |
+| Teste manual (processos locais e Docker Compose, YOLO real) | `succeeded` nos dois, 17 detecções; `detections.json` idêntico ([ADR 024](../adr/024-separate-pipeline-and-execution-apis.md#verificação-16122026)) |
+
+Arquivos de teste:
+
+- **substituído:** `tests/unit/api/test_app.py`, dividido em `test_pipeline_app.py` (10 casos) e `test_execution_app.py` (13 casos). Os casos antigos estão nos dois, e entraram três novos: cada serviço sem as rotas do outro (um em cada arquivo) e a Execution API criada só com o repositório de execuções;
+- **novos:** `tests/unit/api/test_service_arguments.py` (3), `tests/unit/worker/test_entry_points.py` (5) e `test_each_repository_needs_its_own_service`, em `test_api_client.py`;
+- **adaptados ao `local_apis`:** `test_api_client.py`, `test_preparation_handler.py`, `test_two_workers_flow.py` e `test_real_broker.py`. Em `test_mongo_repositories.py`, só as importações mudaram.
 
 ## Resultados verificados em 15/12/2026 (antes do commit)
 
@@ -311,6 +331,7 @@ A contagem por arquivo está em [status](status.md#resultados-de-testes-por-arqu
 | 18/11/2026 (noite, Qwen3-VL) | 287 | Suíte principal inalterada. Fora da suíte: +26 de `experiments/qwen3vl` |
 | 18/11/2026 (Fase 1 BCCD) | 292 | +5 do relatório (Qwen, avaliação). Fora da suíte: `experiments/mirage` 168 (+84, pareamento ótimo), `experiments/e2e` 105 (+19), `experiments/qwen3vl` 39 |
 | 23/11/2026 | 357 | +48 da contagem de classes: 24 do artefato `class_count`, 22 do `ClassCountingComponent`, 2 de integração. Fora da suíte: 332 (inalterado) |
+| 16/12/2026 (ADR 024) | 669 | Duas APIs: +1 caso em cada serviço (sem as rotas do outro), +1 da Execution API só com execuções, +3 de flags e variáveis das APIs, +5 das entradas dos workers e +1 do cliente apontado para o serviço errado; 657 passed + 12 skipped |
 | 15/12/2026 (antes do commit) | 657 | +1 dos mapas `PIPELINE_SETTINGS`/`FACTORIES` e +1 do Worker 2 com `class_names` errado; 645 passed + 12 skipped |
 | 15/12/2026 (ADR 023) | 655 | +9 unitários do `YoloDetector` (`class_names` contra os metadados) e +1 `real_model`; 643 passed + 12 skipped |
 | 14/12/2026 (ADR 022) | 645 | Dois workers e API: testes de API, cliente HTTP, Worker 1, fábrica de builders, fluxo dos dois workers e MongoDB real; 634 passed + 11 skipped |

@@ -48,15 +48,17 @@ def event_body(pipeline_id: str = "blood-cells") -> bytes:
 
 
 @pytest.fixture
-def prepare(local_api):
-    """Return a factory of (handler, publisher) wired to the local API."""
-    local_api.pipelines.create(PipelineRecord(pipeline_id="blood-cells", config=CONFIG))
+def prepare(local_apis):
+    """Return a factory of (handler, publisher) wired to both local APIs."""
+    local_apis.pipelines.create(
+        PipelineRecord(pipeline_id="blood-cells", config=CONFIG)
+    )
 
     def make(publisher=None, pipelines=None):
         publisher = publisher or RecordingPublisher()
         handler = PreparationHandler(
-            pipelines or HttpPipelineRepository(local_api.client),
-            HttpExecutionRepository(local_api.client),
+            pipelines or HttpPipelineRepository(local_apis.pipeline_client),
+            HttpExecutionRepository(local_apis.execution_client),
             publisher,
             new_id=lambda: "exec01",
         )
@@ -65,50 +67,50 @@ def prepare(local_api):
     return make
 
 
-def test_an_event_becomes_a_queued_and_published_execution(prepare, local_api):
+def test_an_event_becomes_a_queued_and_published_execution(prepare, local_apis):
     """Store the event with a copy of the configuration, then publish its id."""
     handler, publisher = prepare()
 
     assert handler.handle(event_body()) is Outcome.ACK
-    record = local_api.executions.get("exec01")
+    record = local_apis.executions.get("exec01")
     assert record.status is ExecutionStatus.QUEUED
     assert record.pipeline_config == CONFIG
     assert record.event.pipeline_id == "blood-cells"
     assert publisher.published == ["exec01"]
 
 
-def test_the_configuration_is_a_copy(prepare, local_api):
+def test_the_configuration_is_a_copy(prepare, local_apis):
     """A later change to the registration does not reach a queued execution."""
     handler, _ = prepare()
     handler.handle(event_body())
 
-    local_api.pipelines.update(
+    local_apis.pipelines.update(
         PipelineRecord(pipeline_id="blood-cells", config={"changed": True})
     )
 
-    assert local_api.executions.get("exec01").pipeline_config == CONFIG
+    assert local_apis.executions.get("exec01").pipeline_config == CONFIG
 
 
 @pytest.mark.parametrize("body", [b"not json", b"{}", b'{"pipeline_id": "x"}'])
-def test_an_invalid_event_is_dead_lettered(prepare, local_api, body):
+def test_an_invalid_event_is_dead_lettered(prepare, local_apis, body):
     handler, publisher = prepare()
 
     assert handler.handle(body) is Outcome.DEAD_LETTER
     assert publisher.published == []
 
 
-def test_an_unknown_pipeline_is_dead_lettered(prepare, local_api):
+def test_an_unknown_pipeline_is_dead_lettered(prepare, local_apis):
     handler, publisher = prepare()
 
     assert handler.handle(event_body("people")) is Outcome.DEAD_LETTER
     with pytest.raises(ExecutionNotFoundError):
-        local_api.executions.get("exec01")
+        local_apis.executions.get("exec01")
     assert publisher.published == []
 
 
-def test_an_inactive_pipeline_is_dead_lettered(prepare, local_api):
+def test_an_inactive_pipeline_is_dead_lettered(prepare, local_apis):
     """Stop new executions of a deactivated pipeline."""
-    local_api.client.delete("/pipelines/blood-cells")
+    local_apis.pipeline_client.delete("/pipelines/blood-cells")
     handler, publisher = prepare()
 
     assert handler.handle(event_body()) is Outcome.DEAD_LETTER
@@ -123,11 +125,11 @@ def test_an_unavailable_api_is_retried(prepare):
     assert publisher.published == []
 
 
-def test_a_publish_failure_fails_the_record_and_retries(prepare, local_api):
+def test_a_publish_failure_fails_the_record_and_retries(prepare, local_apis):
     """Leave no queued record behind when the request was not published."""
     handler, _ = prepare(publisher=RecordingPublisher(ConnectionError("broker")))
 
     assert handler.handle(event_body()) is Outcome.RETRY
-    record = local_api.executions.get("exec01")
+    record = local_apis.executions.get("exec01")
     assert record.status is ExecutionStatus.FAILED
     assert "Not published" in record.error
