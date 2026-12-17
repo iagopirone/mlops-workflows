@@ -14,6 +14,7 @@ import pytest
 
 pymongo = pytest.importorskip("pymongo")
 
+from api.common import to_document
 from api.executions.mongo import MongoExecutionRepository
 from api.pipelines.mongo import MongoPipelineRepository
 from mlops_workflows.artifacts.detection.detection_reference import (
@@ -49,6 +50,15 @@ def database():
         client.close()
 
 
+def detection_only(pipeline_id: str = "blood-cells") -> PipelineRecord:
+    return PipelineRecord.model_validate_json(
+        f'{{"pipeline_id": "{pipeline_id}", "steps": [{{"step_name": "detect", '
+        '"component": {"type": "yolo_object_detection", '
+        '"model_path": "/models/best.onnx", "class_names": ["RBC", "WBC"]}, '
+        '"inputs": ["event.sensor_data"]}]}'
+    )
+
+
 def make_record(execution_id: str = "exec01") -> ExecutionRecord:
     event = Event(
         pipeline_id="blood-cells",
@@ -59,25 +69,26 @@ def make_record(execution_id: str = "exec01") -> ExecutionRecord:
     return ExecutionRecord(
         execution_id=execution_id,
         event=SerializedEvent.from_event(event),
-        pipeline_config={"detector": {"model_path": "/models/best.onnx"}},
+        pipeline=detection_only(),
         created_at=datetime(2026, 12, 14, 9, 0, tzinfo=UTC),
     )
 
 
 def test_pipelines_are_created_listed_and_updated(database):
     repository = MongoPipelineRepository(database["pipelines"])
-    record = PipelineRecord(pipeline_id="blood-cells", config={"a": [1, 2]})
+    record = detection_only()
+    inactive = record.model_copy(update={"active": False})
 
     repository.create(record)
-    repository.update(record.model_copy(update={"active": False}))
+    repository.update(inactive)
 
-    assert repository.list() == (record.model_copy(update={"active": False}),)
+    assert repository.list() == (inactive,)
     with pytest.raises(FileExistsError):
         repository.create(record)
     with pytest.raises(PipelineNotFoundError):
         repository.get("people")
     with pytest.raises(PipelineNotFoundError):
-        repository.update(PipelineRecord(pipeline_id="people"))
+        repository.update(detection_only("people"))
 
 
 def test_an_execution_is_read_back_exactly(database):
@@ -122,6 +133,71 @@ def test_transitions_keep_outputs_and_refuse_invalid_changes(database):
     assert [output.to_reference() for output in record.outputs] == [detections]
     with pytest.raises(ValueError, match="not queued or running"):
         repository.mark_failed("exec01", "late")
+
+
+def api_client(app):
+    from fastapi.testclient import TestClient
+
+    return TestClient(app)
+
+
+def test_an_old_pipeline_document_is_refused_until_replaced_by_put(database):
+    """Documents of the format before ADR 025 (``config``) are not migrated:
+    reading them is a 422, and a ``PUT`` with a definition recovers them."""
+    pytest.importorskip("fastapi")
+    from api.pipelines.app import create_pipeline_app
+
+    collection = database["pipelines"]
+    collection.insert_one(
+        {
+            "_id": "blood-cells",
+            "pipeline_id": "blood-cells",
+            "config": {"model_path": "/models/best.onnx"},
+            "active": True,
+        }
+    )
+    client = api_client(create_pipeline_app(MongoPipelineRepository(collection)))
+    record = detection_only()
+
+    assert client.get("/pipelines/blood-cells").status_code == 422
+    assert client.get("/pipelines").status_code == 422
+    response = client.put(
+        "/pipelines/blood-cells",
+        content=record.model_dump_json(),
+        headers={"content-type": "application/json"},
+    )
+
+    assert response.status_code == 200
+    stored = client.get("/pipelines/blood-cells")
+    assert PipelineRecord.model_validate_json(stored.content) == record
+    assert client.get("/pipelines").status_code == 200
+
+
+def test_an_old_execution_document_is_never_started(database):
+    """An execution stored with ``pipeline_config`` is refused (422) before
+    any write: it stays ``queued`` instead of ``running`` forever."""
+    pytest.importorskip("fastapi")
+    from api.executions.app import create_execution_app
+
+    collection = database["executions"]
+    document = to_document(make_record(), "exec01")
+    document["pipeline_config"] = document.pop("pipeline")
+    collection.insert_one(document)
+    client = api_client(create_execution_app(MongoExecutionRepository(collection)))
+
+    assert client.get("/executions/exec01").status_code == 422
+    for body in (
+        '{"status": "running"}',
+        '{"status": "failed", "error": "old format"}',
+    ):
+        response = client.patch(
+            "/executions/exec01",
+            content=body,
+            headers={"content-type": "application/json"},
+        )
+        assert response.status_code == 422
+
+    assert collection.find_one({"_id": "exec01"})["status"] == "queued"
 
 
 def test_a_queued_execution_can_fail(database):

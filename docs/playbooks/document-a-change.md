@@ -26,6 +26,8 @@ Ciclo obrigatório ([ADR 007](../adr/007-okf-documentation-structure.md)): **pla
 
 Implemente só o que foi aprovado. Commits, pushes e mudanças de branch só com autorização.
 
+Os testes fazem parte da implementação: siga a regra "Testes acompanham cada mudança de comportamento" do `CLAUDE.md` da raiz. Numa correção de bug, escreva primeiro o teste e confira que ele falha antes da correção.
+
 ## 3. Validar
 
 Siga [testar localmente](test-locally.md) e o validador da documentação. Registre os resultados **reais**.

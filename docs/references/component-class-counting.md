@@ -137,5 +137,5 @@ uv run python -m examples.demo_class_counting --model caminho/best.onnx \
 - Conta o que recebe: duplicatas, caixas sobrepostas e falsos positivos do detector entram na contagem. Não há supressão de não-máximos nem deduplicação aqui.
 - A igualdade de classes é exata. Se o detector e o domínio usarem grafias diferentes (`"Platelets"` × `"platelet"`), a classe aparece como zero e a detecção vai para `excluded`. Mapear nomes, se for preciso, é outra responsabilidade (não implementada).
 - Uma `DetectionReference` por execução; somar contagens de várias imagens não está implementado.
-- Desde 11/12/2026, o `BloodCellsPipelineBuilder` liga detecção, visualização e contagem, e os workers o executam ([worker](worker.md)).
+- Desde 11/12/2026, os workers executam o pipeline detecção → visualização + contagem ([worker](worker.md)). Desde 17/12/2026, ele é um cadastro declarativo, e o componente tem o tipo `class_counting` no catálogo, com a configuração `classes` ([definição e execuções](execution.md#catálogo-de-componentes)). Duas contagens com classes diferentes podem ler a mesma detecção (verificado com o YOLO real).
 - Limitações do artefato de saída (chave repetida no JSON, modelo mutável): veja [artefato de contagem](artifact-class-count.md#limitações).

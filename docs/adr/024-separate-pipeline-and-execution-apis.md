@@ -123,3 +123,10 @@ Tudo verificado na branch `feature/separa-apis`, com os serviços e o modelo rea
 
 As evidências ficam fora do Git, em `outputs/e2e/2026-12-16-split-apis-manual/` e `outputs/e2e/2026-12-16-split-apis-compose/`.
 - Continuam valendo as limitações do ADR 022: sem autenticação, registro `queued` sem publicação e `try_start` sem resposta.
+
+## Atualização de 17/12/2026 (ADR 025)
+
+- A Pipeline API passou a ser `create_pipeline_app(pipelines)`, sem `pipeline_settings`. O `PipelineRecord` se valida sozinho, e o 409 "sem builder" deixou de existir: uma definição inválida recebe 422.
+- **A Pipeline API não importa mais o `onnxruntime` nem o OpenCV.** Um teste em subprocesso garante isso. A limitação "a Pipeline API importa o `onnxruntime` e o OpenCV" deste ADR e do ADR 022 foi resolvida.
+- O `DELETE` passou a revalidar o registro desativado.
+- A construção dos pipelines, citada em "Não altera" como mudança posterior, foi generalizada pelo [ADR 025](025-declarative-pipeline-definitions.md). Os dois serviços, as portas, o Compose e a divisão por recurso não mudaram, e o fluxo foi repetido pelo Compose com o YOLO real.

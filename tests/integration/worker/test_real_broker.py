@@ -8,6 +8,7 @@ in process over local repositories; both workers share one connection.
 import os
 import threading
 import time
+from functools import partial
 from uuid import uuid4
 
 import numpy as np
@@ -19,19 +20,20 @@ pytest.importorskip("httpx")
 from mlops_workflows.artifacts.detection.detection import Detection
 from mlops_workflows.artifacts.image.image_content import ImageContent
 from mlops_workflows.artifacts.image.image_reference import ImageReference
+from mlops_workflows.components.object_detection.object_detection_component import (
+    ObjectDetectionComponent,
+)
 from mlops_workflows.components.object_detection.object_detector import (
     ObjectDetector,
 )
 from mlops_workflows.event.event import Event
 from mlops_workflows.event.serialized_event import SerializedEvent
 from mlops_workflows.execution.execution_message import ExecutionMessage
-from mlops_workflows.pipelines.blood_cells import BloodCellsPipelineBuilder
 from mlops_workflows.repositories.execution_record import ExecutionStatus
-from mlops_workflows.repositories.pipeline_record import PipelineRecord
 from worker.api_client import HttpExecutionRepository, HttpPipelineRepository
 from worker.execution_handler import ExecutionHandler
 from worker.outcome import Outcome
-from worker.pipeline_factory import create_builder
+from worker.pipeline_factory import FACTORIES, build_pipeline
 from worker.preparation_handler import PreparationHandler
 from worker.rabbitmq import (
     RabbitMqConsumer,
@@ -71,15 +73,10 @@ def delete_queues(channel, *queues: str) -> None:
         channel.queue_delete(dead_letter_queue(queue))
 
 
-def test_an_event_runs_through_both_queues(local_apis, tmp_path):
+def test_an_event_runs_through_both_queues(local_apis, tmp_path, make_pipeline_record):
     """Event → events → Worker 1 → executions → Worker 2 → succeeded record."""
     settings = unique_settings()
-    local_apis.pipelines.create(
-        PipelineRecord(
-            pipeline_id="blood-cells",
-            config={"detector": {"model_path": "/models/best.onnx"}},
-        )
-    )
+    local_apis.pipelines.create(make_pipeline_record())
     image = ImageReference(name="image", location=str(tmp_path / "in.png"))
     ImageContent(data=np.zeros((32, 32, 3), dtype=np.uint8)).dematerialize(image)
     event = Event(
@@ -101,10 +98,14 @@ def test_an_event_runs_through_both_queues(local_apis, tmp_path):
         execution = ExecutionHandler(
             HttpExecutionRepository(local_apis.execution_client),
             tmp_path / "outputs",
-            lambda pipeline_id, config: create_builder(
-                pipeline_id,
-                config,
-                {"blood-cells": lambda c: BloodCellsPipelineBuilder(OneCellDetector())},
+            partial(
+                build_pipeline,
+                factories={
+                    **FACTORIES,
+                    "yolo_object_detection": lambda spec, outputs: (
+                        ObjectDetectionComponent(OneCellDetector(), *outputs)
+                    ),
+                },
             ),
         )
 

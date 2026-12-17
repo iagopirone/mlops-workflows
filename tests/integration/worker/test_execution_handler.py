@@ -1,11 +1,12 @@
 """Run stored executions through the handler, without RabbitMQ.
 
 The blood-cell pipeline runs for real with a fake detector and local JSON
-records. The builder comes from the configuration copied into each record,
+records. The pipeline is built from the definition copied into each record,
 so each test checks the ``Outcome`` and the stored record.
 """
 
 from datetime import UTC, datetime
+from functools import partial
 from types import SimpleNamespace
 
 import numpy as np
@@ -14,12 +15,14 @@ import pytest
 from mlops_workflows.artifacts.detection.detection import Detection
 from mlops_workflows.artifacts.image.image_content import ImageContent
 from mlops_workflows.artifacts.image.image_reference import ImageReference
+from mlops_workflows.components.object_detection.object_detection_component import (
+    ObjectDetectionComponent,
+)
 from mlops_workflows.components.object_detection.object_detector import (
     ObjectDetector,
 )
 from mlops_workflows.event.event import Event
 from mlops_workflows.event.serialized_event import SerializedEvent
-from mlops_workflows.pipelines.blood_cells import BloodCellsPipelineBuilder
 from mlops_workflows.repositories.execution_record import (
     ExecutionRecord,
     ExecutionStatus,
@@ -27,9 +30,10 @@ from mlops_workflows.repositories.execution_record import (
 from mlops_workflows.repositories.json_file_execution_repository import (
     JsonFileExecutionRepository,
 )
+from worker.api_client import HttpExecutionRepository
 from worker.execution_handler import ExecutionHandler
 from worker.outcome import Outcome
-from worker.pipeline_factory import create_builder
+from worker.pipeline_factory import FACTORIES, build_pipeline
 
 
 class FakeDetector(ObjectDetector):
@@ -79,27 +83,31 @@ def save_image(directory) -> ImageReference:
 
 
 @pytest.fixture
-def setup(tmp_path):
-    """Return a factory of (handler, repository, detector, configs seen)."""
+def setup(tmp_path, make_pipeline_record):
+    """Return a factory of (handler, repository, detector, detector specs seen).
+
+    The real ``build_pipeline`` and factories run; only the detection
+    factory is replaced, to inject the fake detector and record the spec.
+    """
 
     def make(
         repository_class=JsonFileExecutionRepository,
         detector=None,
-        pipeline_id="blood-cells",
+        without=None,
     ):
         detector = detector or FakeDetector()
-        configs: list[dict] = []
+        specs: list = []
 
-        def blood_cells(config):
-            configs.append(config)
-            return BloodCellsPipelineBuilder(detector, config.get("counted_classes"))
+        def detection(spec, outputs):
+            specs.append(spec)
+            return ObjectDetectionComponent(detector, *outputs)
 
-        def builder_factory(pipeline_id, config):
-            return create_builder(pipeline_id, config, {"blood-cells": blood_cells})
+        factories = {**FACTORIES, "yolo_object_detection": detection}
+        factories.pop(without, None)
 
         repository = repository_class(tmp_path / "executions")
         event = Event(
-            pipeline_id=pipeline_id,
+            pipeline_id="blood-cells",
             sensor_data=save_image(tmp_path),
             shop_id="shop01",
             sensor_id="sensor01",
@@ -108,12 +116,16 @@ def setup(tmp_path):
             ExecutionRecord(
                 execution_id="exec01",
                 event=SerializedEvent.from_event(event),
-                pipeline_config={"counted_classes": ["RBC"]},
+                pipeline=make_pipeline_record(detector={"confidence_threshold": 0.4}),
                 created_at=datetime(2026, 12, 11, tzinfo=UTC),
             )
         )
-        handler = ExecutionHandler(repository, tmp_path / "outputs", builder_factory)
-        return handler, repository, detector, configs
+        handler = ExecutionHandler(
+            repository,
+            tmp_path / "outputs",
+            partial(build_pipeline, factories=factories),
+        )
+        return handler, repository, detector, specs
 
     return make
 
@@ -128,24 +140,26 @@ def test_success_is_recorded_and_acked(setup, tmp_path):
     record = repository.get("exec01")
     assert record.status is ExecutionStatus.SUCCEEDED
     directory = tmp_path / "outputs" / "shop01" / "sensor01" / "exec01"
-    assert sorted(path.name for path in directory.iterdir()) == [
-        "annotated.png",
-        "counts.json",
-        "detections.json",
+    names = ["detect.detections.json", "visualize.annotated.png", "count.counts.json"]
+    assert sorted(path.name for path in directory.iterdir()) == sorted(names)
+    assert [output.location for output in record.outputs] == [
+        str(directory / name) for name in names
     ]
-    assert {output.location for output in record.outputs} == {
-        str(directory / name)
-        for name in ("detections.json", "annotated.png", "counts.json")
-    }
+    assert [output.name for output in record.outputs] == [
+        "detect.detections",
+        "visualize.annotated_image",
+        "count.class_counts",
+    ]
 
 
-def test_the_builder_uses_the_configuration_copied_into_the_record(setup):
+def test_the_pipeline_uses_the_definition_copied_into_the_record(setup):
     """Build from the record's copy, not from the current registration."""
-    handler, _, _, configs = setup()
+    handler, repository, _, specs = setup()
 
     handler.handle("exec01")
 
-    assert configs == [{"counted_classes": ["RBC"]}]
+    assert [spec.confidence_threshold for spec in specs] == [0.4]
+    assert specs == [repository.get("exec01").pipeline.steps[0].component]
 
 
 def test_a_repeated_delivery_is_acked_without_running_again(setup):
@@ -165,6 +179,23 @@ def test_unknown_or_invalid_ids_are_dead_lettered(setup, execution_id):
 
     assert handler.handle(execution_id) is Outcome.DEAD_LETTER
     assert detector.calls == 0
+
+
+def test_an_unreadable_execution_is_dead_lettered_without_starting(
+    unreadable_execution_api, tmp_path
+):
+    """Regression: an execution stored before ADR 025 stayed ``running``.
+
+    The API moved it to ``running`` and then failed to read it back, so the
+    worker could neither run it nor record the failure. Now nothing is
+    written, and the message goes to the dead-letter queue.
+    """
+    repository, client = unreadable_execution_api
+    handler = ExecutionHandler(HttpExecutionRepository(client), tmp_path / "out")
+
+    assert handler.handle("exec01") is Outcome.DEAD_LETTER
+    assert repository.status is ExecutionStatus.QUEUED
+    assert "try_start" not in repository.calls
 
 
 def test_storage_unavailable_before_start_is_retried(setup):
@@ -187,21 +218,24 @@ def test_a_pipeline_failure_is_recorded_and_dead_lettered(setup):
     assert "StepExecutionError" in record.error
 
 
-def test_an_unknown_pipeline_is_recorded_as_a_failure(setup):
-    """Fail the execution when no code builds its pipeline."""
-    handler, repository, _, _ = setup(pipeline_id="people")
+def test_a_component_without_factory_is_recorded_as_a_failure(setup):
+    """Fail the execution when the worker cannot create one of its components."""
+    handler, repository, _, _ = setup(without="class_counting")
 
     assert handler.handle("exec01") is Outcome.DEAD_LETTER
     record = repository.get("exec01")
     assert record.status is ExecutionStatus.FAILED
-    assert "PipelineNotFoundError" in record.error
+    assert "No factory for component type: class_counting" in record.error
 
 
-def test_class_names_out_of_metadata_order_fail_the_execution(tmp_path, monkeypatch):
+def test_class_names_out_of_metadata_order_fail_the_execution(
+    tmp_path, monkeypatch, make_pipeline_record
+):
     """Record a failed execution, not swapped labels (ADR 023).
 
-    Uses the real builder factory and detector; only the ONNX session is
-    simulated, with the class names of the blood-cell model.
+    Uses the real factories and detector; only the ONNX session is
+    simulated, with the class names of the blood-cell model. The execution
+    directory is created before the pipeline is built, so it stays, empty.
     """
     session = SimpleNamespace(
         get_inputs=lambda: [SimpleNamespace(name="images", shape=[1, 3, 640, 640])],
@@ -226,12 +260,12 @@ def test_class_names_out_of_metadata_order_fail_the_execution(tmp_path, monkeypa
         ExecutionRecord(
             execution_id="exec01",
             event=SerializedEvent.from_event(event),
-            pipeline_config={
-                "detector": {
+            pipeline=make_pipeline_record(
+                detector={
                     "model_path": str(model_path),
                     "class_names": ["Platelets", "RBC", "WBC"],
                 }
-            },
+            ),
             created_at=datetime(2026, 12, 15, tzinfo=UTC),
         )
     )
@@ -243,7 +277,8 @@ def test_class_names_out_of_metadata_order_fail_the_execution(tmp_path, monkeypa
     assert record.error.startswith("ValueError: class_names")
     assert "do not match the model metadata" in record.error
     assert "['RBC', 'WBC', 'Platelets']" in record.error
-    assert not (tmp_path / "outputs").exists()
+    directory = tmp_path / "outputs" / "shop01" / "sensor01" / "exec01"
+    assert list(directory.iterdir()) == []
 
 
 def test_a_success_that_cannot_be_recorded_is_dead_lettered(setup):
