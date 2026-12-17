@@ -93,3 +93,13 @@ O item "`PipelineRepository.get_by_id()` devolve um `PipelineBuilder`" foi **sub
 - `domain.py` foi removido.
 
 `Execution` e `PipelineBuilder` não mudaram. Veja o [ADR 022](022-two-workers-crud-api.md).
+
+## Atualização de 17/12/2026 (ADR 025)
+
+O **`PipelineBuilder` foi removido**, junto com o `BloodCellsPipelineBuilder`:
+
+- a definição passou a ser declarativa, no `PipelineRecord` (etapas, componentes tipados e conexões por nome);
+- o Worker 2 monta o `Pipeline` de cada execução com a função genérica `build_pipeline(definition, execution)`, em `worker/pipeline_factory.py`;
+- as duas responsabilidades do builder continuam, agora no `build_pipeline`: conferir o `pipeline_id` do evento e usar o `sensor_data` como entrada do `Pipeline`.
+
+O `Execution` não mudou, e a separação entre definição e execução deste ADR continua valendo. Uma falha na construção agora deixa o diretório da execução criado e vazio, porque o modelo é aberto depois do `Execution.start`. Veja o [ADR 025](025-declarative-pipeline-definitions.md).

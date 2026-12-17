@@ -49,6 +49,15 @@ def database():
         client.close()
 
 
+def detection_only(pipeline_id: str = "blood-cells") -> PipelineRecord:
+    return PipelineRecord.model_validate_json(
+        f'{{"pipeline_id": "{pipeline_id}", "steps": [{{"step_name": "detect", '
+        '"component": {"type": "yolo_object_detection", '
+        '"model_path": "/models/best.onnx", "class_names": ["RBC", "WBC"]}, '
+        '"inputs": ["event.sensor_data"]}]}'
+    )
+
+
 def make_record(execution_id: str = "exec01") -> ExecutionRecord:
     event = Event(
         pipeline_id="blood-cells",
@@ -59,25 +68,26 @@ def make_record(execution_id: str = "exec01") -> ExecutionRecord:
     return ExecutionRecord(
         execution_id=execution_id,
         event=SerializedEvent.from_event(event),
-        pipeline_config={"detector": {"model_path": "/models/best.onnx"}},
+        pipeline=detection_only(),
         created_at=datetime(2026, 12, 14, 9, 0, tzinfo=UTC),
     )
 
 
 def test_pipelines_are_created_listed_and_updated(database):
     repository = MongoPipelineRepository(database["pipelines"])
-    record = PipelineRecord(pipeline_id="blood-cells", config={"a": [1, 2]})
+    record = detection_only()
+    inactive = record.model_copy(update={"active": False})
 
     repository.create(record)
-    repository.update(record.model_copy(update={"active": False}))
+    repository.update(inactive)
 
-    assert repository.list() == (record.model_copy(update={"active": False}),)
+    assert repository.list() == (inactive,)
     with pytest.raises(FileExistsError):
         repository.create(record)
     with pytest.raises(PipelineNotFoundError):
         repository.get("people")
     with pytest.raises(PipelineNotFoundError):
-        repository.update(PipelineRecord(pipeline_id="people"))
+        repository.update(detection_only("people"))
 
 
 def test_an_execution_is_read_back_exactly(database):

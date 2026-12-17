@@ -17,7 +17,7 @@ sources:
   title: Código, testes e execuções locais
 ---
 
-# Handoff — última atualização: 16/12/2026
+# Handoff — última atualização: 17/12/2026
 
 > Leia este arquivo primeiro. Depois: [status](references/status.md), [log](log.md), as [invariantes](references/invariants.md) e a página técnica da tarefa em curso (índice em [index](index.md)). Regras da documentação: `docs/CLAUDE.md` e [diretrizes OKF](references/okf-guidelines.md). **Modo de trabalho: planejar → executar → validar → documentar, com aprovação do usuário antes de executar.** **O código é a fonte de verdade**; se divergir deste texto, confie no código e corrija este arquivo.
 
@@ -55,7 +55,13 @@ Workflow modular de inferência de ML em Python, com componentes intercambiávei
   - o `StepSelector`, o `InvalidExecutionStateError` e o `ComponentExecutor` foram **removidos** (o [ADR 013](adr/013-step-selection.md) foi substituído).
   - Veja [WorkflowRunner e execução das etapas](references/workflow-runner.md).
 
-## 3. Estado do Git (16/12/2026)
+## 3. Estado do Git (17/12/2026)
+
+- **Branch atual: `feature/pipelines-declarativos`**, criada em 17/12/2026 a partir da `feature/separa-apis` (`7c15e4d`), com autorização do usuário (plano aprovado).
+- **Depois da revisão crítica, o usuário autorizou** o commit, o push e o PR empilhado sobre o **#22** (`feature/separa-apis`). Confira o hash com `git log -1` e o número com `gh pr list --head feature/pipelines-declarativos`. Nenhum merge, e os outros PRs não foram tocados.
+- A alteração do usuário no `CLAUDE.md` continua local e fora de qualquer commit.
+
+Estado em 16/12/2026:
 
 - **Branch atual: `feature/separa-apis`**, criada em 15/12/2026 (conferido no `git reflog`) a partir da `feature/dois-workers-api` (`d086d16`, PR #21), com autorização (plano aprovado).
 - **16/12/2026:** o trabalho do [ADR 024](adr/024-separate-pipeline-and-execution-apis.md) foi commitado num commit só, enviado ao `origin` (`git push -u origin feature/separa-apis`) e aberto como PR empilhado com base `feature/dois-workers-api` (#21), com autorização do usuário. Confira o hash com `git log -1` e o número com `gh pr list --head feature/separa-apis`. Os outros PRs não foram tocados.
@@ -153,6 +159,7 @@ Estado anterior (19/11/2026):
 | Testes de integração do fluxo pelo runner (T1–T12, 04/12/2026; commit `cd7ef1e`) | 14 testes novos, de 436 para 450 (13 determinísticos e 1 `real_model`); suíte 448 passed + 2 skipped; com o YOLO real, 450 passed; experimentos 332 + 1 skipped; ruff e okf_lint OK ([suíte de testes](references/test-suite.md)) |
 | `Event` organizado e validado (VISRES-303, 07/12/2026; `feature/evento-entrada`, PR empilhado sobre o #17) | 28 testes novos; suíte 476 passed + 2 skipped; experimentos 332 + 1 skipped; ruff e okf_lint OK ([evento de entrada](references/event.md)) |
 | Validador `scripts/okf_lint.py` | 35 testes em `tests/unit/scripts/`, incluindo um que valida o `docs/` real; exige links relativos (ADR 008) |
+| Pipelines declarativos ([ADR 025](adr/025-declarative-pipeline-definitions.md), 17/12/2026; `feature/pipelines-declarativos`, PR empilhado sobre o #22) | 734 passed + 9 skipped com o YOLO real; `real_mongo` + `real_broker` 9 passed; experimentos 332 + 1 skipped (`experiments/e2e` com modelos reais: 107); 7 pipelines cadastrados por JSON e executados com os serviços reais, 3 pelo Compose ([worker](references/worker.md#teste-manual-com-pipelines-declarativos-17122026)) |
 
 ## 5. Em andamento e pendente
 
@@ -180,6 +187,40 @@ Estado anterior (19/11/2026):
   - separar a pesquisa do MIRAGE e a revisão do parser em relatórios (opcional, ver [plano da reorganização](plans/2026-11-18-plan-docs-restructure.md)).
 
 ## 6. Última tarefa executada
+
+**17/12/2026 (fim do dia) — revisão crítica, correções e versionamento** ([ADR 025, Revisão crítica](adr/025-declarative-pipeline-definitions.md#revisão-crítica-17122026)):
+
+- **Revisão:** feita em duas partes, a do agente principal e a de um agente independente, que recebeu só o código. Não houve bug que impedisse o commit.
+- **Correções aprovadas:**
+  - limite de 1 a 20 etapas no `PipelineRecord` (`MAX_STEPS`), que resolve a recursão da busca de ciclos (uma cadeia de 1200 etapas dava 500 e agora dá 422) e mitiga, sem garantir, a memória do Worker 2;
+  - o Worker 1 manda um 422 na leitura do pipeline para o `DEAD_LETTER`, e as falhas transitórias continuam em `RETRY`;
+  - documentadas as limitações dos registros antigos (migração pelo `PUT`), do histórico, que depende do catálogo, e dos caminhos externos, que precisam de restrição antes de qualquer acesso não confiável;
+  - um parâmetro sem uso removido e um teste renomeado.
+- **Decisões do usuário:** sem `PATCH`; diretório vazio na falha de construção aceito (ADR 019); formatação do Ruff mantida.
+- **Bancos temporários de 17/12** removidos depois de conferidos com os dumps (as evidências têm `SHA256SUMS`). Os bancos anteriores, o volume e as imagens foram mantidos.
+- **Testes:** 741 passed + 12 skipped; Ruff com `api` e `worker` OK.
+- **Versionamento:** commit, push e PR empilhado sobre o #22, com autorização.
+
+**17/12/2026 — CONCLUÍDO, branch `feature/pipelines-declarativos`: pipelines declarativos** ([ADR 025](adr/025-declarative-pipeline-definitions.md), [plano](plans/2026-12-17-plan-declarative-pipelines.md), [log](log.md#2026-12-17)).
+
+- **O `PipelineRecord` é a definição declarativa:** `steps` com `step_name`, `component` (união discriminada por `type`), `inputs` (`event.sensor_data` ou `<step>.<saída>`) e `depends_on` opcional. É validado inteiro antes de gravar: nomes, tipos das entradas, fontes, dependências, ciclos e tipo único do sensor.
+- **Catálogo em duas metades:**
+  - `mlops_workflows/pipelines/component_specs.py`: configuração e portas;
+  - `worker/pipeline_factory.py`: `FACTORIES` e `build_pipeline`, com as saídas em `<dir>/<step>.<arquivo>` e independente da ordem de declaração.
+- **Removidos:** `PipelineBuilder`, `BloodCellsPipelineBuilder`, `BloodCellsSettings`, `PIPELINE_SETTINGS` e `create_builder`.
+- **Outras mudanças:**
+  - `ExecutionRecord.pipeline` (cópia inteira), que recusa um `pipeline_id` ou um tipo de `sensor_data` divergentes;
+  - `PUT` e `DELETE` da Pipeline API validam o registro completo, e não existe `PATCH`;
+  - `YoloDetectorConfig` estrito, num módulo leve;
+  - a Pipeline API não importa mais o OpenCV nem o ONNX;
+  - regras de grafo em `pipeline/graph.py`.
+- **Validação:**
+  - 734 passed + 9 skipped com o YOLO real;
+  - experimentos 332 + 1 skipped, e `experiments/e2e` com modelos reais 107 passed;
+  - `real_mongo` + `real_broker` 9 passed;
+  - Ruff OK (com `api`, `worker` e `experiments`);
+  - teste manual com 7 pipelines e pelo Compose com 3, todos `succeeded`. As detecções do limiar padrão são idênticas às de 16/12; o limiar 0,5 dá 10.
+- **Dados:** os bancos de teste `mlops_workflows_declarative_e2e` e `mlops_workflows_declarative_compose` foram usados e depois removidos (acima). O `mlops_workflows_e2e` (contêiner `mongo`, parado), o `mlops_workflows` (volume do Compose) e o volume foram mantidos. Os documentos antigos (com `config`) não validam mais e não foram descartados.
 
 **16/12/2026 (tarde) — verificação real, Docker Compose e versionamento**, mesma branch ([ADR 024, Verificação](adr/024-separate-pipeline-and-execution-apis.md#verificação-16122026), [log](log.md#2026-12-16)):
 
@@ -305,6 +346,14 @@ Tarefa anterior (17/11/2026): avaliador offline `experiments/mirage/evaluate_det
 
 Veja o [log](log.md) para o histórico completo.
 
+- **Pipelines declarativos (17/12/2026, [ADR 025](adr/025-declarative-pipeline-definitions.md), aprovado pelo usuário):**
+  - o `PipelineRecord` é a definição: etapas, componente tipado e conexões por nome, com `depends_on` opcional;
+  - catálogo em duas metades: specs leves e `FACTORIES` no Worker 2;
+  - `build_pipeline` genérico, com saídas em `<dir>/<step>.<arquivo>`;
+  - `YoloDetectorConfig` estrito;
+  - regras de grafo em `graph.py`.
+
+  Ressalvas do usuário: não descartar dados do Mongo; generalidade sem código Python; ordem de declaração livre; validação do registro completo; `pipeline_id` do evento igual ao da cópia; YOLO sem regressões. Fora do escopo: cache de modelos, versionamento, execução paralela, `PATCH` e `GET /components`.
 - Prova de conceito do MIRAGE em `experiments/mirage/`, isolada do pacote e com ambiente próprio.
 - O VQA é **etapa experimental**; o objetivo continua sendo detecções estruturadas.
 - **Nunca inventar** coordenadas, classes ou confiança para preencher `DetectionContent`.
@@ -357,6 +406,16 @@ Veja o [log](log.md) para o histórico completo.
 - **Formatação:** o `ruff format --check` (via `ruff_files`, veja `CLAUDE.md`) também verifica blocos de código Python dentro dos `.md`. Escreva exemplos já formatados.
 - `examples/demo_detection.py` desenha as caixas por conta própria, repetindo o que o visualizador faz. Não foi alterado.
 - `domain.py` foi removido em 14/12/2026. O `PipelineRepository` (cadastro) está em `mlops_workflows/repositories/`, e o `Event` em `mlops_workflows/event/`.
+- **ADR 025 (17/12/2026):**
+  - nomes das saídas novos (`detect.detections.json` etc.);
+  - uma falha na construção deixa o diretório da execução vazio;
+  - specs sem versão;
+  - a cópia não cobre o arquivo do modelo;
+  - sem entradas fixas;
+  - os documentos antigos no Mongo não validam mais: um só quebra o `GET /pipelines`, e a migração é pelo `PUT`;
+  - o histórico de execuções depende do catálogo atual;
+  - os caminhos externos (`model_path` e a imagem do evento) não são restringidos;
+  - limite de 20 etapas, sem garantia de memória no Worker 2.
 - **ADR 024 (16/12/2026):**
   - o mesmo MongoDB e o mesmo banco servem às duas APIs;
   - a Execution API ainda importa o OpenCV;
@@ -385,6 +444,14 @@ Veja o [log](log.md) para o histórico completo.
   Veja o [plano](plans/2026-12-04-plan-integration-tests.md#7-problemas-arquiteturais-registrados-não-resolvidos).
 
 ## 9. Próxima ação concreta
+
+**Agora (17/12/2026):** a `feature/pipelines-declarativos` está no PR empilhado sobre o #22. Só com autorização:
+1. revisão dos PRs na ordem #21 → #22 → PR da `feature/pipelines-declarativos`, sem merge;
+2. descartar ou recadastrar (com `PUT`) os documentos no formato antigo: banco `mlops_workflows_e2e` e banco `mlops_workflows` no volume `mlops-workflows_mongo-data`;
+3. **antes de qualquer acesso não confiável:** restringir o `model_path` e o caminho da imagem do evento a pastas configuradas, e acrescentar autenticação;
+4. pendências registradas no ADR 025: specs sem versão (o histórico depende do catálogo), modelo aberto a cada execução (limite de 20 etapas sem garantia de memória), sem entradas fixas e diretório vazio quando a construção falha.
+
+**Antes (16/12/2026):**
 
 **Agora (16/12/2026):** a separação das APIs foi verificada com os serviços reais e pelo Docker Compose, e está no PR empilhado sobre o #21. Próximos passos, só com autorização:
 1. revisão dos PRs na ordem #20 → #21 → PR da `feature/separa-apis`. Nenhum merge sem autorização;
@@ -490,6 +557,7 @@ Histórico da frente anterior:
 
 ## 10. Arquivos para retomar
 
+- Pipelines declarativos (17/12/2026): `mlops_workflows/repositories/{pipeline_record,execution_record}.py`, `mlops_workflows/pipelines/component_specs.py`, `mlops_workflows/pipeline/graph.py`, `mlops_workflows/components/object_detection/detectors/yolo_detector_config.py`, `mlops_workflows/artifacts/reference_types.py`, `worker/pipeline_factory.py`, `worker/{preparation,execution}_handler.py`, `api/pipelines/app.py`, `tests/conftest.py` (`pipeline_record`, `execution_record`), `tests/integration/workflow_runner/test_execution_flow.py`, ADR 025.
 - Duas APIs (16/12/2026): `api/common.py`, `api/pipelines/`, `api/executions/`, `worker/{connection,preparation,execution,submit}.py`, `Dockerfile`, `docker-compose.yml`, `tests/conftest.py` (`local_apis`), `tests/unit/api/`, `tests/unit/worker/test_entry_points.py`, ADR 024 e [implantação](references/deployment.md).
 - Itens 6, 8 e 7 (10/12/2026): `mlops_workflows/components/interface.py`, `mlops_workflows/pipeline/{step,pipeline}.py`, `mlops_workflows/execution/{execution,pipeline_builder}.py`, `mlops_workflows/domain.py`, `tests/unit/pipeline/test_pipeline_data_flow.py`, `tests/unit/execution/`, `tests/integration/workflow_runner/test_execution_flow.py`, ADRs 017–019.
 - Evento (VISRES-303, 07/12/2026): `mlops_workflows/event/event.py`, `mlops_workflows/domain.py`, `tests/unit/event/test_event.py`, [evento de entrada](references/event.md).

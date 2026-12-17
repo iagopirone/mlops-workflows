@@ -2,6 +2,68 @@
 
 Entradas da mais recente para a mais antiga. Datas absolutas. Formato e regras em [diretrizes OKF](references/okf-guidelines.md#log).
 
+## 2026-12-17
+
+**Revisão crítica dos pipelines declarativos, correções e versionamento (ADR 025)**
+
+- **Pedido do usuário:**
+  - aprovou: sem `PATCH`; diretório vazio na falha de construção (ADR 019); manter a formatação do Ruff; remover só os dois bancos temporários desta tarefa, depois de conferir as evidências;
+  - pediu uma revisão crítica e independente, sem alterar código;
+  - depois, aprovou as correções e autorizou commit, push e PR empilhado sobre o #22, se tudo passasse.
+- **Bancos:** `mlops_workflows_declarative_e2e` (contêiner `mongo`) e `mlops_workflows_declarative_compose` (volume do Compose, com só o serviço `mongo` levantado e `down` sem `-v`). Foram removidos depois de conferidos com os dumps (mesmos documentos e ids) e de gravado um `SHA256SUMS` em cada diretório de evidências. Mantidos: `mlops_workflows_e2e`, `mlops_workflows`, o volume, as imagens e os contêineres.
+- **Revisão:** feita pelo agente principal e por um agente separado, que recebeu só o código. Nenhum bug impedia o commit. O achado principal foi verificado com um teste rápido: uma cadeia de 1200 etapas declarada de trás para frente estourava a recursão de `graph.find_cycle`, e o `POST /pipelines` respondia 500, porque o Pydantic não converte `RecursionError`.
+- **Correções (aprovadas):**
+  - `MAX_STEPS = 20` e `Field(min_length=1, max_length=MAX_STEPS)` no `PipelineRecord`: 422 em vez de 500, e um limite parcial ao consumo de memória do Worker 2, sem garantia;
+  - `PreparationHandler`: um `ValueError` na leitura do pipeline (422 da API ou registro inválido) vai para o `DEAD_LETTER`; erros de conexão e 5xx continuam em `RETRY`;
+  - removido o parâmetro sem uso da fixture `execution` em `test_pipeline_factory.py`, e renomeado o teste `test_the_execution_api_needs_no_pipeline_settings`, com a mesma conferência.
+- **Testes:** +10 (limites, 422 da API e saídas do Worker 1). Suíte canônica: **741 passed, 12 skipped**. Ruff com `api` e `worker`: OK. Os testes com modelos e serviços reais não foram repetidos, porque as mudanças não os afetam.
+- **Documentação:**
+  - ADR 025 com a seção "Revisão crítica" e as limitações: registros antigos (um só quebra o `GET /pipelines`, e a migração é pelo `PUT`), histórico dependente do catálogo, caminhos externos sem restrição (restringir antes de qualquer acesso não confiável) e memória;
+  - correção de "uma etapa com dois detectores" para "um pipeline com dois detectores";
+  - atualizadas a `execution.md`, a `api.md`, a `worker.md` (Worker 1 com 422 → `DEAD_LETTER`), o status, a suíte de testes, o plano e o handoff.
+- **Versionamento:** commit, push e PR empilhado sobre o #22 (`feature/separa-apis`). A alteração local do `CLAUDE.md` ficou fora.
+
+**Pipelines declarativos cadastrados pela Pipeline API (ADR 025)**
+
+- **Pedido do usuário:**
+  - planejar uma arquitetura genérica de pipelines, sem builders específicos;
+  - aprovou a alternativa C com seis ressalvas: não descartar dados do Mongo; demonstrar pipelines diferentes sem código Python; ordem de declaração indiferente; "PATCH" valida a definição completa; `pipeline_id` do evento igual ao da cópia; YOLO estrito sem regressões;
+  - autorizou a branch `feature/pipelines-declarativos`, sem commit nem push antes da revisão.
+- **Código criado:**
+  - `mlops_workflows/pipelines/component_specs.py`: specs (`YoloObjectDetectionSpec`, `DetectionVisualizationSpec`, `ClassCountingSpec`), `OutputSlot` e a união `ComponentSpec`;
+  - `mlops_workflows/pipeline/graph.py`: `find_duplicates`, `find_unknown_dependencies` e `find_cycle`;
+  - `mlops_workflows/components/object_detection/detectors/yolo_detector_config.py`: `YoloDetectorConfig` estrito, reexportado por `yolo_detector.py`;
+  - `mlops_workflows/artifacts/reference_types.py`: a `ReferenceType`.
+- **Código alterado:**
+  - `repositories/pipeline_record.py`: `StepDefinition` e `PipelineRecord(pipeline_id, steps, active)` com a validação do grafo;
+  - `repositories/execution_record.py`: `pipeline: PipelineRecord`, que recusa um `pipeline_id` ou um tipo de `sensor_data` divergentes;
+  - `pipeline/pipeline.py`: usa o `graph.py`, com as mesmas mensagens (os testes antigos passaram sem alteração);
+  - `worker/pipeline_factory.py`: `FACTORIES` por tipo de componente e `build_pipeline`;
+  - `worker/execution_handler.py`: o parâmetro virou `pipeline_factory`;
+  - `worker/preparation_handler.py`: copia o registro inteiro e manda uma cópia recusada para o `DEAD_LETTER`;
+  - `api/pipelines/app.py`: `create_pipeline_app(pipelines)`; o `DELETE` revalida.
+- **Removidos:** `mlops_workflows/execution/pipeline_builder.py`, `mlops_workflows/pipelines/{blood_cells,registry}.py` e os testes deles. Um teste de equivalência com o builder antigo passou antes da remoção.
+- **Testes:**
+  - novos: `test_pipeline_record.py`, `test_component_specs.py`, `test_yolo_detector_config.py`, `test_graph.py` e o teste de importação leve da Pipeline API;
+  - reescritos: `test_pipeline_factory.py`, `test_pipeline_app.py` e `test_execution_flow.py`, este com 5 pipelines cadastrados por JSON;
+  - adaptados: os outros testes de workers, APIs e repositórios;
+  - `tests/conftest.py` ganhou `pipeline_record` e `execution_record`.
+- **Divergências e problemas:**
+  - **não existe `PATCH` na Pipeline API.** A ressalva 4 foi atendida com o `PUT` e o `DELETE` validando o registro inteiro, sem rota nova;
+  - uma falha na construção agora deixa o diretório da execução vazio, porque o modelo é aberto depois do `Execution.start`;
+  - o Ruff apontou formatação nos testes novos, corrigida com `ruff format` e `ruff check --fix --select I` só nos arquivos editados nesta tarefa, e uma linha em `api/pipelines/app.py`, corrigida à mão;
+  - as saídas do Compose ficaram com dono root, e a posse foi devolvida com `chown` pela própria imagem, como em 16/12.
+- **Validação (verificado):**
+  - suíte com o YOLO real: **734 passed, 9 skipped** (linha de base: 657 + 12);
+  - experimentos: 332 + 1 skipped; `experiments/e2e/tests` com `E2E_ALLOW_REAL_MODELS=1`: 107 passed;
+  - `real_mongo` + `real_broker`: 9 passed;
+  - Ruff com `api`, `worker` e `experiments`: OK;
+  - **teste manual com processos locais** (banco novo `mlops_workflows_declarative_e2e`): 7 pipelines, 7 `succeeded`, e um cadastro com conexão errada recusado (422). As detecções do limiar padrão são idênticas às de 16/12 (17: 15 RBC, 1 WBC, 1 Platelets); o limiar 0,5 dá 10, exatamente as de confiança > 0,5. O Worker 2 só chamou a `:8002`;
+  - **Docker Compose** (banco novo `mlops_workflows_declarative_compose`): 3 pipelines `succeeded`, com as detecções idênticas;
+  - nada foi descartado: o banco `mlops_workflows_e2e` e o volume `mlops-workflows_mongo-data` continuam lá;
+  - evidências fora do Git: `outputs/e2e/2026-12-17-declarative-pipelines-{manual,compose}/`.
+- **Documentação:** [ADR 025](adr/025-declarative-pipeline-definitions.md), [plano](plans/2026-12-17-plan-declarative-pipelines.md), atualizações nos ADRs 019, 022 e 024, páginas vivas (execução, API, worker, contratos, pipeline, status, suíte e outras), diagramas, [handoff](handoff.md).
+
 ## 2026-12-16
 
 **Verificação real da separação das APIs, Docker Compose e versionamento (ADR 024)**

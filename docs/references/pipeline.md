@@ -90,7 +90,8 @@ class Pipeline(BaseModel):
     steps: tuple[InstanceOf[Step], ...] = Field(min_length=1)
 ```
 
-- `inputs` declara as entradas externas do pipeline, como a imagem do sensor ou um prompt fixo. Desde 10/12/2026 ([ADR 018](../adr/018-data-flow-validated-on-construction.md)); o `PipelineBuilder` preenche com o `sensor_data` do evento ([definição e execução](execution.md)).
+- `inputs` declara as entradas externas do pipeline, como a imagem do sensor ou um prompt fixo. Desde 10/12/2026 ([ADR 018](../adr/018-data-flow-validated-on-construction.md)); o `build_pipeline` preenche com o `sensor_data` do evento ([definição e execução](execution.md); antes de 17/12/2026, o `PipelineBuilder`).
+- Desde 17/12/2026, as regras de nomes únicos, dependências conhecidas e ciclos ficam em `mlops_workflows/pipeline/graph.py` (`find_duplicates`, `find_unknown_dependencies`, `find_cycle`), com as mesmas mensagens. O `Pipeline` e a definição declarativa (`PipelineRecord`) usam as mesmas funções ([ADR 025](../adr/025-declarative-pipeline-definitions.md)).
 
 - **Todas as etapas têm a mesma estrutura** ([ADR 015](../adr/015-terminal-steps-without-finalization.md)). Não há campo `finalization` nem propriedade `all_steps`.
 - **Etapa terminal:** aquela da qual nenhuma outra depende. Pode haver uma ou várias, sem marcação e sem número obrigatório. Uma etapa de finalização, se existir, é uma `Step` comum.

@@ -9,13 +9,15 @@ The report builders return valid objects by default. Each test passes only the
 fields it changes, so the intent of the test stays visible at the call site.
 """
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
 from mlops_workflows.artifacts.detection.detection import Detection
+from mlops_workflows.artifacts.image.image_reference import ImageReference
 from mlops_workflows.artifacts.report.execution_report import (
     ArtifactRecord,
     Evaluation,
@@ -24,6 +26,9 @@ from mlops_workflows.artifacts.report.execution_report import (
     ModelIdentity,
     PipelineRun,
 )
+from mlops_workflows.event.event import Event
+from mlops_workflows.event.serialized_event import SerializedEvent
+from mlops_workflows.repositories.execution_record import ExecutionRecord
 from mlops_workflows.repositories.json_file_execution_repository import (
     JsonFileExecutionRepository,
 )
@@ -190,6 +195,77 @@ def detections() -> list[Detection]:
         Detection(cls="WBC", conf=0.95, box=[10, 20, 100, 200]),
         Detection(cls="RBC", conf=None, box=[30.5, 40, 150, 250.25]),
     ]
+
+
+BLOOD_CELL_CLASSES = ["RBC", "WBC", "Platelets"]
+
+
+def blood_cells_steps(model_path: str = "/models/best.onnx") -> list[dict]:
+    """Return the declarative steps detect -> (visualize, count), as JSON data."""
+    return [
+        {
+            "step_name": "detect",
+            "component": {
+                "type": "yolo_object_detection",
+                "model_path": model_path,
+                "class_names": BLOOD_CELL_CLASSES,
+            },
+            "inputs": ["event.sensor_data"],
+        },
+        {
+            "step_name": "visualize",
+            "component": {"type": "detection_visualization"},
+            "inputs": ["event.sensor_data", "detect.detections"],
+        },
+        {
+            "step_name": "count",
+            "component": {"type": "class_counting", "classes": BLOOD_CELL_CLASSES},
+            "inputs": ["detect.detections"],
+        },
+    ]
+
+
+def pipeline_record(detector: dict | None = None, **changes) -> PipelineRecord:
+    """Build the blood-cell registration from JSON, as the API receives it.
+
+    ``detector`` updates the settings of the ``detect`` step; the other
+    keyword arguments replace top-level fields (``pipeline_id``, ``steps``
+    as JSON data, ``active``).
+    """
+    steps = blood_cells_steps()
+    steps[0]["component"].update(detector or {})
+    values = {"pipeline_id": "blood-cells", "steps": steps, **changes}
+    return PipelineRecord.model_validate_json(json.dumps(values))
+
+
+@pytest.fixture
+def make_pipeline_record() -> Callable[..., PipelineRecord]:
+    """Build a valid blood-cell registration, overriding the given fields."""
+    return pipeline_record
+
+
+def execution_record(**changes) -> ExecutionRecord:
+    """Build a queued blood-cell execution with a copy of its registration."""
+    event = Event(
+        pipeline_id="blood-cells",
+        sensor_data=ImageReference(name="image", location="/data/in.png"),
+        shop_id="shop01",
+        sensor_id="cam01",
+    )
+    values = {
+        "execution_id": "exec01",
+        "event": SerializedEvent.from_event(event),
+        "pipeline": pipeline_record(),
+        "created_at": datetime(2026, 12, 14, 9, 0, tzinfo=UTC),
+        **changes,
+    }
+    return ExecutionRecord(**values)
+
+
+@pytest.fixture
+def make_execution_record() -> Callable[..., ExecutionRecord]:
+    """Build a valid queued execution record, overriding the given fields."""
+    return execution_record
 
 
 class InMemoryPipelineRepository(PipelineRepository):
