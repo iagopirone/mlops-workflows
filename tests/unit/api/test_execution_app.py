@@ -122,6 +122,29 @@ def test_an_unknown_execution_is_not_found(client):
     assert response.status_code == 404
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        '{"status": "running"}',
+        '{"status": "succeeded", "outputs": []}',
+        '{"status": "failed", "error": "x"}',
+    ],
+)
+def test_an_unreadable_execution_is_not_changed(unreadable_execution_api, body):
+    """A record stored in an old format is refused before any write.
+
+    Otherwise the status would change and only the answer would fail: an
+    execution started this way stayed ``running`` forever (17/12/2026).
+    """
+    repository, client = unreadable_execution_api
+
+    response = patch(client, "/executions/exec01", body)
+
+    assert response.status_code == 422
+    assert repository.calls == ["get"]
+    assert repository.status is ExecutionStatus.QUEUED
+
+
 def test_the_execution_api_does_not_serve_pipelines(client, local_apis):
     """Pipeline registrations belong to the Pipeline API (ADR 024)."""
     app = create_execution_app(local_apis.executions)

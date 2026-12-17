@@ -30,6 +30,7 @@ from mlops_workflows.repositories.execution_record import (
 from mlops_workflows.repositories.json_file_execution_repository import (
     JsonFileExecutionRepository,
 )
+from worker.api_client import HttpExecutionRepository
 from worker.execution_handler import ExecutionHandler
 from worker.outcome import Outcome
 from worker.pipeline_factory import FACTORIES, build_pipeline
@@ -178,6 +179,23 @@ def test_unknown_or_invalid_ids_are_dead_lettered(setup, execution_id):
 
     assert handler.handle(execution_id) is Outcome.DEAD_LETTER
     assert detector.calls == 0
+
+
+def test_an_unreadable_execution_is_dead_lettered_without_starting(
+    unreadable_execution_api, tmp_path
+):
+    """Regression: an execution stored before ADR 025 stayed ``running``.
+
+    The API moved it to ``running`` and then failed to read it back, so the
+    worker could neither run it nor record the failure. Now nothing is
+    written, and the message goes to the dead-letter queue.
+    """
+    repository, client = unreadable_execution_api
+    handler = ExecutionHandler(HttpExecutionRepository(client), tmp_path / "out")
+
+    assert handler.handle("exec01") is Outcome.DEAD_LETTER
+    assert repository.status is ExecutionStatus.QUEUED
+    assert "try_start" not in repository.calls
 
 
 def test_storage_unavailable_before_start_is_retried(setup):

@@ -136,7 +136,7 @@ Aprovadas ou registradas pelo usuário em 26/11/2026 (ADR 012):
 
 ## Pipeline de exemplo
 
-Definido em `tests/unit/pipeline/test_example_pipeline.py` (`build_example_pipeline`). Ele só é construído e validado: nada é executado e nenhum arquivo é lido ou gravado.
+É o pipeline de células sanguíneas. Desde 17/12/2026, ele é cadastrado como definição declarativa (`DEFINITIONS["blood-cells"]`), construído pelo `build_pipeline` e executado com o `FakeDetector` em `tests/integration/workflow_runner/test_execution_flow.py`, que confere também as dependências abaixo. O `test_example_pipeline.py`, que montava esse grafo à mão só para validá-lo, foi removido na auditoria de testes de 17/12/2026, porque não verificava nada exclusivo.
 
 ```text
 detect ──┬──> visualize   (terminal)
@@ -161,7 +161,6 @@ A execução desse mesmo fluxo com componentes reais e o `FakeDetector`, gravand
 |---|---:|---|
 | `tests/unit/pipeline/test_step.py` | 21 | campos e padrões; entradas que não batem com o componente (faltando, tipo errado, a mais, ordem trocada); `output_artifacts` recusado como campo; tipos recusados pelo Pydantic (`loc` e `type`): `component`, artefatos (inclusive `dict` e tupla mista), nome, listas, dependência que não é texto; nome em branco; autodependência; dependência repetida; campo desconhecido; imutabilidade |
 | `tests/unit/pipeline/test_pipeline.py` | 22 | aceitos: uma etapa, sequencial, várias etapas terminais, ramos independentes que nunca se juntam, ramos paralelos que se juntam, etapas desconectadas, declaração fora da ordem topológica; preservação das instâncias; recusados: identificador, `steps` vazio, lista, item que não é `Step`, `dict`, campo `finalization`, nomes duplicados, dependência inexistente, ciclos (dois e três passos, e ao lado de um ramo válido); imutabilidade |
-| `tests/unit/pipeline/test_example_pipeline.py` | 2 | exemplo aceito na ordem de declaração; `visualize` e `count` são as etapas terminais e dependem só de `detect` |
 | `tests/unit/pipeline/test_step_execute.py` | 15 | `Step.execute()`: entradas como lista e na ordem; várias entradas e saídas; saídas lidas do componente; conferência do retorno (instância equivalente aceita; nome, localização, tipo, quantidade e ordem divergentes recusados); declaração quebrada só detectada depois da escrita; referência compartilhada imutável; falha no `prepare()`; `Step` inalterado |
 | `tests/unit/pipeline/test_pipeline_data_flow.py` | 14 | entradas e saídas de ancestrais aceitas (inclusive indiretos e fora de ordem); recusados: entrada sem origem, leitura sem dependência, etapa que lê a própria saída, dois produtores no mesmo `location`, gravação sobre entrada, referência divergente do produtor e da entrada, entradas divergentes entre si, `inputs` de tipo errado |
 

@@ -60,6 +60,11 @@ Workflow modular de inferência de ML em Python, com componentes intercambiávei
 - **Branch atual: `feature/pipelines-declarativos`**, criada em 17/12/2026 a partir da `feature/separa-apis` (`7c15e4d`), com autorização do usuário (plano aprovado).
 - **Depois da revisão crítica, o usuário autorizou** o commit, o push e o PR empilhado sobre o **#22** (`feature/separa-apis`). Confira o hash com `git log -1` e o número com `gh pr list --head feature/pipelines-declarativos`. Nenhum merge, e os outros PRs não foram tocados.
 - A alteração do usuário no `CLAUDE.md` continua local e fora de qualquer commit.
+- **Depois do PR #23 (commit `80c8656`):** as correções da auditoria de testes foram commitadas e enviadas na mesma branch, atualizando o PR #23, com autorização. Do `CLAUDE.md`, só a regra de testes foi versionada; a alteração anterior do usuário continua local e fora do commit. Arquivos:
+  - **código:** `api/executions/app.py`;
+  - **testes:** `tests/conftest.py`, `test_execution_app.py`, `test_execution_handler.py` e `test_mongo_repositories.py`; `tests/unit/repositories/test_execution_record.py` é novo; `tests/unit/pipeline/test_example_pipeline.py` foi removido;
+  - **instruções:** a regra de testes no `CLAUDE.md` e o `docs/playbooks/document-a-change.md`;
+  - **documentação:** os arquivos listados no [log](log.md#2026-12-17).
 
 Estado em 16/12/2026:
 
@@ -187,6 +192,17 @@ Estado anterior (19/11/2026):
   - separar a pesquisa do MIRAGE e a revisão do parser em relatórios (opcional, ver [plano da reorganização](plans/2026-11-18-plan-docs-restructure.md)).
 
 ## 6. Última tarefa executada
+
+**17/12/2026 (depois do PR #23) — auditoria de testes e correções, commitadas no PR #23** ([ADR 025, atualização](adr/025-declarative-pipeline-definitions.md#atualização-de-17122026-auditoria-de-testes)):
+
+- **Defeito corrigido:** uma execução no formato antigo ficava presa em `running`. O `PATCH` da Execution API agora lê o registro antes de escrever (422 sem mudar nada), e a execução fica `queued`, com a mensagem no `DEAD_LETTER`.
+- **Testes:**
+  - regressão primeiro (4 testes, que falharam antes da correção);
+  - 2 `real_mongo`: o cadastro antigo recuperado pelo `PUT` e a execução antiga, que nunca sai de `queued`;
+  - um teste direto do `sensor_data` no `ExecutionRecord`;
+  - o `test_example_pipeline.py`, redundante, foi removido.
+- **Resultados:** 744 passed + 14 skipped; `real_mongo`: 7 passed. O contêiner `mongo` voltou a ficar parado, e o `mlops_workflows_e2e` foi mantido.
+- **Regra nova no `CLAUDE.md`:** "Testes acompanham cada mudança de comportamento", também citada no playbook `document-a-change.md`.
 
 **17/12/2026 (fim do dia) — revisão crítica, correções e versionamento** ([ADR 025, Revisão crítica](adr/025-declarative-pipeline-definitions.md#revisão-crítica-17122026)):
 
@@ -445,11 +461,12 @@ Veja o [log](log.md) para o histórico completo.
 
 ## 9. Próxima ação concreta
 
-**Agora (17/12/2026):** a `feature/pipelines-declarativos` está no PR empilhado sobre o #22. Só com autorização:
+**Agora (17/12/2026):** a `feature/pipelines-declarativos` está no PR #23, empilhado sobre o #22. As correções da auditoria de testes já estão nele. Só com autorização:
 1. revisão dos PRs na ordem #21 → #22 → PR da `feature/pipelines-declarativos`, sem merge;
 2. descartar ou recadastrar (com `PUT`) os documentos no formato antigo: banco `mlops_workflows_e2e` e banco `mlops_workflows` no volume `mlops-workflows_mongo-data`;
 3. **antes de qualquer acesso não confiável:** restringir o `model_path` e o caminho da imagem do evento a pastas configuradas, e acrescentar autenticação;
-4. pendências registradas no ADR 025: specs sem versão (o histórico depende do catálogo), modelo aberto a cada execução (limite de 20 etapas sem garantia de memória), sem entradas fixas e diretório vazio quando a construção falha.
+4. pendências registradas no ADR 025: specs sem versão (o histórico depende do catálogo), modelo aberto a cada execução (limite de 20 etapas sem garantia de memória), sem entradas fixas e diretório vazio quando a construção falha;
+5. lacunas baixas da auditoria de testes, que não foram implementadas por decisão do usuário: `worker/submit.py`, `examples/demo_detection.py`, consumidor do RabbitMQ (só no `real_broker`) e Compose (só manual).
 
 **Antes (16/12/2026):**
 

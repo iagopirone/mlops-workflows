@@ -36,7 +36,7 @@ flowchart LR
 - A seta vai da dependência para a etapa que depende dela: `visualize` e `count` têm `depends_on=("detect",)`.
 - **Todas as etapas pertencem a `pipeline.steps`.** Não existe campo `finalization` nem uma etapa especial de finalização.
 - `visualize` e `count` são **etapas terminais**: nenhuma etapa depende delas. Um pipeline pode ter uma ou várias, sem marcação.
-- Este é o pipeline de `tests/unit/pipeline/test_example_pipeline.py`, que só é construído e validado. O mesmo fluxo é executado pelo `WorkflowRunner` em `tests/integration/workflow_runner/test_detection_flow.py`, com componentes reais e o `FakeDetector`. Nenhum modelo real é usado.
+- Este é o pipeline `blood-cells` de `tests/integration/workflow_runner/test_execution_flow.py`, cadastrado como definição declarativa e construído pelo `build_pipeline`; o `test_example_pipeline.py`, que o montava à mão, foi removido em 17/12/2026. O mesmo fluxo é executado pelo `WorkflowRunner` em `tests/integration/workflow_runner/test_detection_flow.py`, com componentes reais e o `FakeDetector`. Nenhum modelo real é usado.
 
 ## Estrutura e responsabilidades
 

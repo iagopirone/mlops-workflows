@@ -79,6 +79,8 @@ Execuções não têm `DELETE`, e `/pipelines` não existe neste serviço (404, 
 
 A regra de transição fica no repositório; a API só a expõe como atualização de estado.
 
+**Antes de qualquer escrita, o `PATCH` lê o registro** (desde 17/12/2026). Um registro inexistente dá 404, e um que não valida mais (formato antigo) dá **422, sem mudar nada**. Antes, o Mongo trocava o status sem ler o registro, e só a resposta falhava: uma execução antiga ficava presa em `running` ([ADR 025, atualização](../adr/025-declarative-pipeline-definitions.md#atualização-de-17122026-auditoria-de-testes)). Isso é testado na API com um repositório simulado e com o MongoDB real.
+
 ## Detalhes (valem para os dois serviços)
 
 - **Corpos como JSON bruto:** os registros são modelos Pydantic estritos. O FastAPI valida o corpo no modo Python, que recusa datas e enums em texto (422, verificado em 14/12/2026). Por isso as APIs leem com `model_validate_json` e respondem com `model_dump_json`.

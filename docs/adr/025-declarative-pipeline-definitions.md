@@ -128,7 +128,7 @@ O líder pediu que pipelines novos, feitos de componentes que já existem, sejam
     - o `GET` e o `DELETE` desse pipeline respondem 422;
     - o `PUT` funciona, porque substitui o documento sem ler o anterior, e **é o caminho de migração**: recadastrar cada pipeline com a definição nova;
   - **Worker 1:** um 422 na leitura do pipeline vai para o `DEAD_LETTER`, sem novas tentativas (seção "Revisão crítica");
-  - **execução antiga ainda na fila:** passa a `running`, falha na leitura (422) e termina `failed` com a mensagem, sem travar nada. Depois disso, o `GET` dela responde 422;
+  - **execução antiga ainda na fila:** passa a `running`, falha na leitura (422) e termina `failed` com a mensagem, sem travar nada. Depois disso, o `GET` dela responde 422. **Esta afirmação estava errada:** a execução ficava presa em `running`. Corrigido na seção "Atualização de 17/12/2026 (auditoria de testes)";
   - as mensagens nas filas não são afetadas: o evento não mudou, e a mensagem de execução leva só o `execution_id`;
   - um cliente HTTP que ainda envie `config` recebe 422.
 - **O histórico de execuções depende do catálogo atual.** O `ExecutionRecord` revalida a cópia contra as specs de hoje a cada leitura. Remover um tipo de componente, renomear um campo ou acrescentar um campo obrigatório deixa ilegíveis (422) **todas** as execuções passadas que o usam, não só as da fila. O versionamento de componentes continua fora do escopo. Até lá, specs só mudam de forma compatível: campos novos opcionais, sem remover tipos nem campos.
@@ -179,3 +179,23 @@ Mantidos sem mudança, por serem justificáveis ou especulativos demais para mud
   - Ruff com `api` e `worker`: sem erros.
 
   As mudanças da revisão não tocam no detector, no Mongo nem no RabbitMQ, então os testes `real_model`, `real_mongo` e `real_broker` e os testes manuais não foram repetidos.
+
+## Atualização de 17/12/2026 (auditoria de testes)
+
+Uma auditoria da cobertura de testes, pedida pelo usuário depois do PR #23, achou um defeito que nenhum teste cobria. As correções abaixo foram aprovadas pelo usuário.
+
+- **Defeito (verificado):** a seção "Consequências" dizia que uma execução no formato antigo "termina `failed`", mas ela ficava **presa em `running`**. Aconteciam três coisas em sequência:
+  1. o `PATCH /executions/{id}` aplicava a transição no repositório, e o `MongoExecutionRepository.try_start` troca o status com um `update_one`, sem ler o registro;
+  2. a API só lia o registro depois, para responder, e a leitura falhava (422);
+  3. o Worker 2 via o 422 como "id inválido" e mandava a mensagem para o `DEAD_LETTER` sem gravar a falha, e nem conseguiria gravá-la.
+- **Correção:** o `PATCH` lê (e valida) o registro **antes** de qualquer escrita. Um registro inexistente dá 404, e um que não valida mais dá 422, sem mudar nada. A execução antiga fica `queued`, com a mensagem no `DEAD_LETTER`, e não `running`. É a mesma regra da Pipeline API ("toda escrita parte de um registro válido"):
+  - a proteção contra processamento duplicado não mudou: o `try_start` atômico continua sendo a única troca `queued` → `running`;
+  - falhas de infraestrutura continuam em `RETRY`;
+  - nada é escrito em execuções que outro worker iniciou.
+- **Alternativa descartada:** responder ao `PATCH` sem reler o registro (204), para que o Worker 2 gravasse `failed`. Isso mudaria o contrato da API e gravaria um status num documento que continua ilegível (o `GET` responderia 422 de qualquer forma).
+- **Testes novos:**
+  - de regressão, que falharam antes da correção: as três transições sobre um registro ilegível, na API, e o Worker 2 de ponta a ponta;
+  - com o MongoDB real: o cadastro antigo recusado até o `PUT` recuperá-lo, e a execução antiga que nunca sai de `queued`;
+  - um teste direto da conferência do `sensor_data` no `ExecutionRecord`.
+- **Removido:** o `test_example_pipeline.py`, que montava à mão o mesmo grafo que o `test_execution_flow.py` já cadastra e executa pelo caminho real.
+- **Verificação:** suíte canônica com **744 passed, 14 skipped**; `real_mongo` com o `mongo:8`: **7 passed**.

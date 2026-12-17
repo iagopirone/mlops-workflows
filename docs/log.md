@@ -4,6 +4,26 @@ Entradas da mais recente para a mais antiga. Datas absolutas. Formato e regras e
 
 ## 2026-12-17
 
+**Auditoria da cobertura de testes e correções aprovadas, commitadas no PR #23**
+
+- **Pedido do usuário:** uma auditoria da cobertura de testes de todo o projeto, só de análise. Depois, aprovou seis ações: corrigir o defeito encontrado, com o teste de regressão primeiro; testes com o Mongo real para os registros antigos; um teste direto do `sensor_data` no `ExecutionRecord`; avaliar o `test_example_pipeline.py`; a regra de testes no `CLAUDE.md` e no playbook; e a documentação. Sem commit, push nem PR.
+- **Auditoria:** sem `pytest-cov` instalado, foi feita lendo os módulos e os testes. A cobertura estava boa. Achados:
+  - **um defeito real:** uma execução no formato antigo ficava presa em `running`. Isso foi confirmado com um script descartável, fora do repositório, com o handler, o cliente HTTP e a Execution API reais;
+  - **migração pelo `PUT` não testada** com o Mongo;
+  - **o `test_example_pipeline.py`**, sem nada que outro teste não verifique;
+  - **lacunas baixas**, que não foram implementadas: `submit.py`, `demo_detection.py`, o consumidor do RabbitMQ só no `real_broker` e o Compose sem teste automatizado.
+- **Correção:** `api/executions/app.py`. O `PATCH` lê o registro antes de qualquer escrita: 404 ou 422 sem mudar nada. A execução antiga fica `queued`, com a mensagem no `DEAD_LETTER`. O `try_start` atômico, o `RETRY` das falhas de infraestrutura e as execuções de outros workers não mudaram. A alternativa descartada (responder 204 e gravar `failed` num documento que continua ilegível) está no [ADR 025](adr/025-declarative-pipeline-definitions.md#atualização-de-17122026-auditoria-de-testes).
+- **Testes:**
+  - **criados:** o simulador `UnreadableExecutionRepository` e a fixture `unreadable_execution_api` em `tests/conftest.py`; os testes de regressão, que falharam antes da correção (4 falhas, 741 passed) e passaram depois; 2 testes `real_mongo`; e `tests/unit/repositories/test_execution_record.py`;
+  - **removido:** `tests/unit/pipeline/test_example_pipeline.py`.
+- **Resultados:**
+  - suíte canônica: **744 passed, 14 skipped**;
+  - `real_mongo`: **7 passed**, com o contêiner `mongo` ligado só para isso e desligado depois. Os bancos dos testes foram apagados, e o `mlops_workflows_e2e` foi mantido;
+  - Ruff com `api` e `worker`, e `okf_lint`: OK.
+- **Instruções:** a regra "Testes acompanham cada mudança de comportamento" entrou no `CLAUDE.md`, e o [playbook](playbooks/document-a-change.md) passou a citá-la.
+- **Documentação:** ADR 025 (a afirmação errada foi marcada, e entrou a seção de atualização), `api.md`, `worker.md`, `pipeline.md`, os diagramas `pipeline-architecture` e `architecture-overview`, `test-suite.md`, status e handoff.
+- **Versionamento (autorizado):** commit e push na `feature/pipelines-declarativos`, atualizando o PR #23. Do `CLAUDE.md`, entrou só a regra de testes: a versão do commit foi montada a partir do `HEAD` mais a regra e posta no índice, sem tocar na árvore de trabalho. A alteração anterior do usuário continua local.
+
 **Revisão crítica dos pipelines declarativos, correções e versionamento (ADR 025)**
 
 - **Pedido do usuário:**

@@ -28,7 +28,11 @@ from mlops_workflows.artifacts.report.execution_report import (
 )
 from mlops_workflows.event.event import Event
 from mlops_workflows.event.serialized_event import SerializedEvent
-from mlops_workflows.repositories.execution_record import ExecutionRecord
+from mlops_workflows.repositories.execution_record import (
+    ExecutionRecord,
+    ExecutionStatus,
+)
+from mlops_workflows.repositories.execution_repository import ExecutionRepository
 from mlops_workflows.repositories.json_file_execution_repository import (
     JsonFileExecutionRepository,
 )
@@ -291,6 +295,60 @@ class InMemoryPipelineRepository(PipelineRepository):
     def update(self, record: PipelineRecord) -> None:
         self.get(record.pipeline_id)
         self.records[record.pipeline_id] = record
+
+
+class UnreadableExecutionRepository(ExecutionRepository):
+    """Hold one queued execution stored in a format that no longer validates.
+
+    Like ``MongoExecutionRepository``, the transitions update the stored
+    status without reading the record, and only ``get`` validates it. The
+    calls are kept, so a test can tell whether anything was written.
+    """
+
+    def __init__(self):
+        self.status = ExecutionStatus.QUEUED
+        self.calls: list[str] = []
+
+    def create(self, record: ExecutionRecord) -> None:
+        raise FileExistsError(record.execution_id)
+
+    def get(self, execution_id: str) -> ExecutionRecord:
+        self.calls.append("get")
+        # A document of the format before ADR 025 (``pipeline_config``).
+        return ExecutionRecord.model_validate({"pipeline_config": {}})
+
+    def try_start(self, execution_id: str) -> bool:
+        self.calls.append("try_start")
+        if self.status is not ExecutionStatus.QUEUED:
+            return False
+        self.status = ExecutionStatus.RUNNING
+        return True
+
+    def mark_succeeded(self, execution_id: str, outputs) -> None:
+        self.calls.append("mark_succeeded")
+        self.status = ExecutionStatus.SUCCEEDED
+
+    def mark_failed(self, execution_id: str, error: str) -> None:
+        self.calls.append("mark_failed")
+        self.status = ExecutionStatus.FAILED
+
+
+@pytest.fixture
+def unreadable_execution_api() -> tuple[UnreadableExecutionRepository, object]:
+    """Serve the Execution API over an ``UnreadableExecutionRepository``.
+
+    Return the repository and the HTTP client of the API.
+    """
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from api.executions.app import create_execution_app
+
+    repository = UnreadableExecutionRepository()
+    client = TestClient(
+        create_execution_app(repository), base_url="http://execution-api"
+    )
+    return repository, client
 
 
 @dataclass
