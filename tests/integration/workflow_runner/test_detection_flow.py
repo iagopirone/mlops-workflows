@@ -82,7 +82,10 @@ def test_results_match_manual_chaining(tmp_path, monkeypatch, build_detection_pi
     run_manually(build_detection_pipeline(manual_dir))
     order = run_recording_order(build_detection_pipeline(runner_dir), monkeypatch)
 
-    assert order == ["detect", "visualize", "count"]
+    # The default runner runs the two branches together (ADR 026), so only
+    # the dependency order is fixed.
+    assert order[0] == "detect"
+    assert sorted(order[1:]) == ["count", "visualize"]
     for name in ("detections.json", "counts.json"):
         assert (manual_dir / name).read_bytes() == (runner_dir / name).read_bytes()
     assert np.array_equal(

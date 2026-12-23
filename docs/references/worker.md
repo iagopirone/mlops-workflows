@@ -101,6 +101,7 @@ curl http://127.0.0.1:8002/executions/<execution_id>   # o id aparece no log do 
   | `--pipeline-api-url` | `PIPELINE_API_URL` | `http://127.0.0.1:8001` | só o 1 |
   | `--execution-api-url` | `EXECUTION_API_URL` | `http://127.0.0.1:8002` | 1 e 2 |
   | `--data-dir` | `DATA_DIR` | obrigatório sem a variável | só o 2 |
+  | `--max-parallel-steps` | `MAX_PARALLEL_STEPS` | `4` (`DEFAULT_MAX_WORKERS`); `1` executa uma etapa por vez | só o 2 ([ADR 026](../adr/026-parallel-step-execution.md)) |
 
 - Com Docker Compose, veja a [implantação](deployment.md).
 - Painel do RabbitMQ: http://localhost:15672 (`guest`/`guest`).

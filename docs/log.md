@@ -2,6 +2,30 @@
 
 Entradas da mais recente para a mais antiga. Datas absolutas. Formato e regras em [diretrizes OKF](references/okf-guidelines.md#log).
 
+## 2026-12-23
+
+**Execução paralela das etapas independentes ([ADR 026](adr/026-parallel-step-execution.md))**
+
+- **Pedido do usuário:** uma solução genérica, para qualquer número de componentes, que execute em paralelo as etapas independentes (no caso atual, a visualização e a contagem, que dependem só da detecção). Autorizou implementar, commitar, fazer push e abrir o PR sem aprovações intermediárias.
+- **Branch:** `feature/execucao-paralela`, criada a partir da `feature/pipelines-declarativos` (`2cd2dc7`), com autorização.
+- **Código:**
+  - `mlops_workflows/workflow_runner/workflow_runner.py`: `max_workers` (padrão 4), `ThreadPoolExecutor`, envio só até o número de threads livres, `wait(FIRST_COMPLETED)`, andamento só na thread coordenadora, falha que deixa terminar as etapas em execução;
+  - `worker/execution.py`: `--max-parallel-steps` (`MAX_PARALLEL_STEPS`); `docker-compose.yml` repassa a variável.
+- **Problema encontrado e resolvido:** a primeira versão enviava todas as etapas prontas ao pool. O teste existente `test_failure_stops_independent_siblings_not_yet_started` falhou: com 1 thread, a etapa irmã que estava na fila do pool começava antes de o runner conseguir cancelá-la. O runner passou a enviar só o que cabe nas threads livres, e o caso virou um teste de regressão com 2 threads.
+- **Testes:**
+  - novo: `tests/unit/workflow_runner/test_parallel_execution.py` (17), com `Barrier` e `Event` em vez de `sleep`;
+  - alterados: a fixture `runner` dos testes unitários e `test_failure_in_one_branch_stops_the_sibling` passaram a usar `max_workers=1`, a semântica sequencial que eles verificam; `test_entry_points.py` ganhou 7 testes da flag.
+- **Revisão adversarial** (subagente independente, só com o diff e os requisitos): 5 achados reproduzidos, todos corrigidos com a autorização prévia do usuário ([tabela no ADR 026](adr/026-parallel-step-execution.md#revisão-adversarial-23122026)):
+  - **alta:** com `max_workers=1`, a ordem divergia do runner sequencial (`[a, d(a), b]` rodava `a, d, b`). Primeiro, 3 testes de regressão, que falharam; depois, a rodada passou a ser guardada em `pending`. O script do revisor confirma as mesmas saídas do runner antigo;
+  - **média:** corrida em dois testes de falha, corrigida com a fixture `failure_recorded`;
+  - **baixa:** ordem fixa num teste de integração com o runner padrão; `SystemExit` embrulhada; `MAX_PARALLEL_STEPS=0` só falhava depois das conexões.
+- **Resultados finais:**
+  - suíte canônica: **771 passed, 14 skipped**;
+  - `real_model` (YOLO real, `best.onnx`): **3 passed**;
+  - testes do runner repetidos 30 vezes depois das correções: 30 sem falha;
+  - medição com o YOLO real: sem ganho no pipeline atual; 1,44× com duas detecções independentes ([ADR 026](adr/026-parallel-step-execution.md#verificação-23122026)).
+- **Documentação:** ADR 026 e índice, `workflow-runner.md`, `worker.md`, `deployment.md`, `risks-and-open-questions.md`, `provenance.md`, status e handoff.
+
 ## 2026-12-17
 
 **Auditoria da cobertura de testes e correções aprovadas, commitadas no PR #23**

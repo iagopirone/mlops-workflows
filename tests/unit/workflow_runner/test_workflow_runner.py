@@ -124,6 +124,46 @@ def test_follows_declaration_order_not_topological_order(runner, make_step, call
     assert executed(calls) == ["a", "c", "b"]
 
 
+def test_finishes_the_current_round_before_newly_ready_steps(runner, make_step, calls):
+    """Run ``b``, left from the first round, before ``d``, released by ``a``.
+
+    Regression (ADR 026): a runner that looked for ready steps after every
+    completion ran ``d`` first, because it is declared before ``b``.
+    """
+    pipeline = Pipeline(
+        pipeline_id="rounds",
+        steps=(make_step("a"), make_step("d", "a"), make_step("b")),
+    )
+
+    runner.run(pipeline)
+
+    assert executed(calls) == ["a", "b", "d"]
+
+
+@pytest.mark.parametrize(
+    ("failing", "expected"),
+    [
+        pytest.param("d", ["a", "b", "d"], id="d-fails-after-b"),
+        pytest.param("b", ["a", "b"], id="b-fails-before-d"),
+    ],
+)
+def test_failure_keeps_the_round_order(runner, make_step, calls, failing, expected):
+    """Run the same steps as the sequential runner before the failure."""
+    pipeline = Pipeline(
+        pipeline_id="rounds",
+        steps=tuple(
+            make_step(name, *deps, fail_on="execute" if name == failing else None)
+            for name, deps in (("a", ()), ("d", ("a",)), ("b", ()))
+        ),
+    )
+
+    with pytest.raises(StepExecutionError) as error:
+        runner.run(pipeline)
+
+    assert error.value.step_name == failing
+    assert executed(calls) == expected
+
+
 def test_runs_each_step_exactly_once(runner, example_pipeline, calls):
     """Prepare and execute every step once, in that order."""
     runner.run(example_pipeline)

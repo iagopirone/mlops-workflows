@@ -25,7 +25,7 @@ Adotado em 04/12/2026 depois do [experimento](../reports/2026-12-04-step-executi
 Duas peças executam um [pipeline](pipeline.md):
 
 - **`Step.execute()`** executa **uma** etapa: chama o componente e confere as saídas;
-- **`WorkflowRunner.run(pipeline)`** decide **a ordem**: seleciona as etapas prontas, executa uma por vez, para na primeira falha e confere a conclusão.
+- **`WorkflowRunner.run(pipeline)`** decide **a ordem**: seleciona as etapas prontas, executa as independentes ao mesmo tempo (até `max_workers`, desde 23/12/2026, [ADR 026](../adr/026-parallel-step-execution.md)), para na primeira falha e confere a conclusão.
 
 Não existem mais `StepSelector`, `InvalidExecutionStateError` nem `ComponentExecutor`. O `PipelineSelector` foi removido em 11/12/2026; quem chama o runner é o worker de execução ([worker](worker.md)). O `Event` está em `mlops_workflows/event/` ([evento de entrada](event.md)), e o runner não o recebe.
 
@@ -60,8 +60,21 @@ Uma exceção do `prepare()` impede o `execute()`. Chamado diretamente, `Step.ex
 ```python
 class WorkflowRunner:
     @validate_call(config=ConfigDict(strict=True))
+    def __init__(self, max_workers: Annotated[int, Field(ge=1)] = 4) -> None: ...
+
+    @validate_call(config=ConfigDict(strict=True))
     def run(self, pipeline: InstanceOf[Pipeline]) -> None: ...
 ```
+
+> **Desde 23/12/2026 ([ADR 026](../adr/026-parallel-step-execution.md)), os itens 4 e 5 abaixo valem como descritos só com `max_workers=1`.** Com mais threads:
+>
+> - as etapas prontas vão para um `ThreadPoolExecutor`, no máximo `max_workers` ao mesmo tempo; o runner nunca envia mais etapas do que tem threads livres;
+> - `wait(FIRST_COMPLETED)` acorda o runner quando qualquer etapa termina, e as etapas que acabaram de ficar prontas são enviadas na hora, sem esperar etapas não relacionadas;
+> - o andamento (`started`, `completed`, os `Future`) só é alterado pela thread que chamou `run`; as threads do pool só executam `step.execute`;
+> - na primeira falha, nenhuma etapa nova é enviada, as que já rodam terminam, e `StepExecutionError` nomeia a primeira que falhou;
+> - a ordem entre etapas independentes deixa de ser fixa; a ordem das dependências continua garantida.
+>
+> O padrão é `DEFAULT_MAX_WORKERS = 4`; no Worker 2, `--max-parallel-steps` ou `MAX_PARALLEL_STEPS` ([worker](worker.md)).
 
 1. **Tipo:** o Pydantic recusa o que não for `Pipeline` com `pydantic.ValidationError` (`type` `is_instance_of`, `loc` `(1,)`, porque `self` é o argumento 0). Sem cópia do pipeline.
 2. **Estado local:** `started` e `completed` são conjuntos de `step_name` criados em cada chamada. O runner não guarda estado; o mesmo runner e o mesmo pipeline podem ser executados de novo.
@@ -81,19 +94,21 @@ Etapas terminais não têm tratamento especial: o workflow termina com sucesso q
 
 Pipeline `detect → (visualize, count)`:
 
-| Rodada | Prontas | Executadas |
-|---|---|---|
-| 1 | `detect` | `detect` |
-| 2 | `visualize`, `count` | `visualize`, depois `count` |
-| 3 | nenhuma | conclusão conferida: as três etapas concluídas |
+| Rodada | Prontas | Executadas (`max_workers=1`) | Executadas (padrão, 4 threads) |
+|---|---|---|---|
+| 1 | `detect` | `detect` | `detect` |
+| 2 | `visualize`, `count` | `visualize`, depois `count` | `visualize` e `count` ao mesmo tempo |
+| 3 | nenhuma | conclusão conferida | conclusão conferida |
 
-Se `visualize` falhar, o runner levanta `StepExecutionError` com `step_name == "visualize"`, e `count` não é iniciada.
+Se `visualize` falhar, o runner levanta `StepExecutionError` com `step_name == "visualize"`. Com `max_workers=1`, `count` não é iniciada; com mais threads, `count` já está rodando e termina.
+
+**Ganho medido (23/12/2026, YOLO real em CPU):** nenhum neste pipeline (114,5 ms contra 114,1 ms), porque a contagem leva 0,6 ms e a detecção, que domina, roda antes, sozinha (Lei de Amdahl). Com duas detecções independentes, 128,0 ms contra 89,0 ms. Detalhes no [ADR 026](../adr/026-parallel-step-execution.md#verificação-23122026).
 
 ## Limitações (verificadas nos testes; não resolvidas)
 
 1. **Conferência depois da escrita:** se um componente gravar fora do que declara, o arquivo já existe quando o `ValueError` aparece.
 2. **Sem *rollback*:** depois de uma falha, as saídas das etapas concluídas ficam no disco.
-3. **Fora do escopo do runner:** execução distribuída e concorrente (a distribuição entre máquinas é feita pelos workers e pelas filas, [worker](worker.md)). Não são dadas como resolvidas ([riscos e perguntas](risks-and-open-questions.md)).
+3. **Fora do escopo do runner:** execução distribuída (a distribuição entre máquinas é feita pelos workers e pelas filas, [worker](worker.md)). Não é dada como resolvida ([riscos e perguntas](risks-and-open-questions.md)). A execução concorrente **dentro** de uma execução existe desde 23/12/2026 ([ADR 026](../adr/026-parallel-step-execution.md)).
 
 **Resolvidas em 10/12/2026:**
 - referências compartilhadas mutáveis: `ArtifactReference` ficou `frozen` ([ADR 018](../adr/018-data-flow-validated-on-construction.md));
@@ -118,6 +133,7 @@ Simuladores locais, sem modelo real. Os casos de seleção vêm da antiga suíte
 |---|---|
 | `tests/unit/pipeline/test_step_execute.py` (15) | entradas como lista e na ordem; várias entradas e saídas; saídas lidas do componente; instância equivalente aceita; divergência de nome, localização, tipo, quantidade (a mais e a menos) e ordem; declaração quebrada só detectada depois da escrita; referência compartilhada imutável; falha no `prepare()` impede o `execute()`; `Step` inalterado e `frozen` |
 | `tests/unit/workflow_runner/test_workflow_runner.py` (18) | etapas sem dependências primeiro; independentes na ordem de declaração; cadeia; uma etapa; espera por todas as dependências; losango; dependente liberado só pelo próprio ramo; ordem de declaração e não topológica; cada etapa uma vez (`prepare` e depois `execute`); falha para a execução e nomeia a etapa; irmão não iniciado depois da falha; `StepExecutionError` é `RuntimeError`; execução incompleta nunca silenciosa; argumento que não é `Pipeline` (3, parametrizado); pipeline inalterado; reuso |
-| `tests/integration/workflow_runner/test_detection_flow.py` (7) | `ObjectDetectionComponent` com `FakeDetector`, `DetectionVisualizationComponent` e `ClassCountingComponent` reais: fluxo completo; arquivos idênticos ao encadeamento manual dos componentes (bytes dos JSONs e pixels da imagem) e ordem `detect → visualize → count`; imagem ausente falha em `detect` sem saídas; a saída de `count` segue o componente; duas etapas no mesmo arquivo recusadas antes de executar; zero detecções; entrada JPEG |
+| `tests/integration/workflow_runner/test_detection_flow.py` (7) | `ObjectDetectionComponent` com `FakeDetector`, `DetectionVisualizationComponent` e `ClassCountingComponent` reais: fluxo completo; arquivos idênticos ao encadeamento manual dos componentes (bytes dos JSONs e pixels da imagem) e `detect` antes de `visualize` e `count` (em qualquer ordem entre elas, desde o ADR 026); imagem ausente falha em `detect` sem saídas; a saída de `count` segue o componente; duas etapas no mesmo arquivo recusadas antes de executar; zero detecções; entrada JPEG |
 | `tests/integration/workflow_runner/test_artifact_passing.py` (5) | referências equivalentes em instâncias diferentes ligam as etapas; recusados na montagem, sem arquivos gravados: entradas trocadas, arquivo antigo que nenhuma etapa grava, leitura sem dependência, referência divergente do produtor |
+| `tests/unit/workflow_runner/test_parallel_execution.py` (17) | Desde 23/12/2026 ([ADR 026](../adr/026-parallel-step-execution.md)), com `Barrier` e `Event` em vez de `sleep`: ramos simultâneos; cinco etapas juntas; dependências com várias threads; etapa liberada sem esperar ramo não relacionado; threads livres preenchidas na hora quando duas etapas terminam juntas; falha com irmã em execução; etapa sem thread livre que não começa depois da falha; `SystemExit` sem embrulho (2); 1 thread sem sobreposição; nenhuma thread sobrando; `max_workers` padrão e inválidos (5). Os testes de ordem acima usam `max_workers=1` e ganharam 3 regressões da ordem por rodadas |
 | `tests/integration/workflow_runner/test_execution_flow.py` | Desde 17/12/2026: cadastro pela Pipeline API → `Event` → `Execution` → `build_pipeline` → `WorkflowRunner`, com 5 pipelines declarativos diferentes, ordem invertida e duas execuções sem sobrescrita |
