@@ -12,10 +12,17 @@ import pytest
 pytest.importorskip("pika")
 pytest.importorskip("httpx")
 
+from mlops_workflows.workflow_runner.workflow_runner import DEFAULT_MAX_WORKERS
 from worker import execution, preparation
 from worker.connection import DEFAULT_EXECUTION_API_URL, DEFAULT_PIPELINE_API_URL
 
-VARIABLES = ("PIPELINE_API_URL", "EXECUTION_API_URL", "RABBITMQ_URL", "DATA_DIR")
+VARIABLES = (
+    "PIPELINE_API_URL",
+    "EXECUTION_API_URL",
+    "RABBITMQ_URL",
+    "DATA_DIR",
+    "MAX_PARALLEL_STEPS",
+)
 
 
 @pytest.fixture
@@ -71,3 +78,32 @@ def test_flags_override_the_environment(env):
     )
 
     assert args.execution_api_url == "http://other"
+
+
+def test_parallel_steps_default_to_the_runner_default(env):
+    args = execution.parse_args(["--data-dir", "d"])
+
+    assert args.max_parallel_steps == DEFAULT_MAX_WORKERS
+
+
+def test_parallel_steps_come_from_the_environment_or_the_flag(env):
+    env.setenv("MAX_PARALLEL_STEPS", "1")
+
+    from_env = execution.parse_args(["--data-dir", "d"])
+    from_flag = execution.parse_args(["--data-dir", "d", "--max-parallel-steps", "3"])
+
+    assert from_env.max_parallel_steps == 1
+    assert from_flag.max_parallel_steps == 3
+
+
+@pytest.mark.parametrize("value", ["two", "0", "-1", "1.5"])
+def test_parallel_steps_must_be_a_positive_integer(env, value):
+    with pytest.raises(SystemExit):
+        execution.parse_args(["--data-dir", "d", "--max-parallel-steps", value])
+
+
+def test_an_invalid_parallel_steps_variable_stops_at_parsing(env):
+    env.setenv("MAX_PARALLEL_STEPS", "0")
+
+    with pytest.raises(SystemExit):
+        execution.parse_args(["--data-dir", "d"])
