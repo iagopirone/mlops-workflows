@@ -2,6 +2,13 @@
 
 Entradas da mais recente para a mais antiga. Datas absolutas. Formato e regras em [diretrizes OKF](references/okf-guidelines.md#log).
 
+## 2026-12-28
+
+**PR #14: `rc` integrada de novo na `docs/playbook-experimentos`** (pedido do usuário; merge com commit, sem rebase nem force push)
+
+- **Motivo:** o merge dos PRs #15, #16 e #17 na `rc` trouxe conflitos em `handoff.md`, `log.md`, `references/status.md` e `references/provenance.md`.
+- **Resolução:** os dois lados só acrescentavam texto, então as entradas de ambos foram mantidas, por data. Nenhum código mudou no PR.
+
 ## 2026-12-15
 
 **PR #14: `rc` integrada na `docs/playbook-experimentos`** (apontado pelo Leonardo na revisão; plano aprovado pelo usuário; sem rebase nem force push)
@@ -12,6 +19,174 @@ Entradas da mais recente para a mais antiga. Datas absolutas. Formato e regras e
   - o aviso do playbook de que só `experiments/mirage/` tinha código foi atualizado, porque a `rc` versiona os quatro experimentos;
   - o resto do playbook não mudou.
 - O merge foi feito numa worktree separada, para não mexer na cópia de trabalho principal.
+
+## 2026-12-07
+
+**Correção do estado do R1 na documentação** (pedido do usuário; commit próprio)
+
+- O `handoff.md`, o [status](references/status.md) e a [suíte de testes](references/test-suite.md) diziam que a reclassificação R1 estava sem commit. O `git log` mostra o commit `fedec66`, e `git branch -vv` mostra a branch com upstream em `origin`. Os documentos vivos foram corrigidos, e o [plano](plans/2026-12-04-plan-integration-tests.md#8-estratégia-de-branches) ganhou uma atualização datada.
+- O [handoff](handoff.md) foi atualizado: estado do Git, última tarefa e próxima ação (push e PR só com autorização; R2 sem aprovação).
+- **Validação:** suíte 448 passed + 2 skipped; `ruff check` e `ruff format --check` (192 arquivos), `okf_lint` e `git diff --check`: OK.
+
+**Instruções de verificação para ambientes com sandbox** (pedido do usuário depois de uma auditoria das instruções dos agentes; **sem commit**)
+
+- `CLAUDE.md` (seção "Verificação") e `docs/CLAUDE.md` (seção "Validação"): se o `CLAUDE.local.md` do ambiente definir comandos equivalentes, os agentes usam os de lá, com a mesma cobertura, inclusive o Ruff dos arquivos versionados em `experiments/`. Motivo: as formas `uv run …` e `ruff_files | xargs …` pedem autorização ou falham no sandbox, e os comandos locais não cobriam `experiments/`.
+- **Validação:** `ruff check --no-fix experiments` (todos os arquivos passaram) e `ruff format --check experiments` (31 arquivos já formatados).
+
+## 2026-12-04
+
+**Reclassificação R1 dos testes de artefatos** ([plano](plans/2026-12-04-plan-integration-tests.md#5-análise-individual-do-r1), aprovada pelo usuário, incluindo o relatório; **sem commit**, aguardando revisão)
+
+- Foram movidos 30 casos coletados, em 7 arquivos, de `tests/unit/artifacts/` para `tests/integration/artifacts/` (detecção, texto, contagem e relatório). Os arquivos inteiros foram movidos com `mv`; os arquivos mistos foram divididos sem alterar nenhum teste.
+- **Fixtures:** `tests/unit/artifacts/report/conftest.py` foi para `tests/conftest.py`, o menor escopo comum entre unidade e integração. Antes, conferimos que o destino não existia, que não havia `autouse` nem hooks e que nenhum outro teste pedia fixtures com os mesmos nomes. A fixture `detections` foi para o mesmo arquivo. O ajudante `_reference`, de duas linhas, ficou duplicado e está registrado.
+- **Conferência:**
+  - a coleta tem os mesmos 450 IDs antes e depois, desconsiderando a pasta;
+  - a árvore sintática de cada função e fixture movida é idêntica à do `HEAD`.
+- **Validação:**
+  - suíte: 448 passed + 2 skipped;
+  - com o YOLO real: 450 passed, e só `-m real_model`, 2 passed;
+  - experimentos: 332 + 1 skipped;
+  - `ruff check` e `ruff format --check` (192 arquivos), `okf_lint` e `git diff --check`: OK.
+- **Documentação:** [suíte de testes](references/test-suite.md), [plano](plans/2026-12-04-plan-integration-tests.md), [estrutura](references/repository-structure.md), [status](references/status.md) e [handoff](handoff.md).
+
+**Testes de integração do fluxo pelo `WorkflowRunner`** ([plano](plans/2026-12-04-plan-integration-tests.md), aprovado pelo usuário com as decisões 1–9; branch `test/integracao-workflow`, criada a partir de `e17aa11`; commit `cd7ef1e`)
+
+- **Testes:** 14 novos, de 436 para 450 (13 determinísticos e 1 `real_model`), todos com os componentes reais e simuladores só para os modelos:
+  - `tests/integration/workflow_runner/conftest.py`: `FakeDetector` configurável, imagem de exemplo e construtor do pipeline, expostos como fixtures; `test_detection_flow.py` passou a usá-los;
+  - T1–T2 (texto), T3–T5 (passagem de artefatos), T6–T8 (falhas e reexecuções; o T7 tem as variantes de repetibilidade e de atualização depois de uma mudança na entrada), T9, T9b e T11 (zero detecções, saída divergente, JPEG);
+  - T10: YOLO real pelo runner, comparado byte a byte com o encadeamento manual;
+  - T12: `examples/demo_class_counting.py --detections` como comando.
+- **Configuração:** marcador `real_model` em `pyproject.toml`, aplicado também ao teste existente do detector. Nenhuma dependência nova; nenhum código de produção alterado.
+- **Verificação:**
+  - suíte: 448 passed + 2 skipped;
+  - com o YOLO real (`uv run --offline --no-sync`): `-m real_model` deu 2 passed e 448 deselected, e a suíte inteira deu 450 passed;
+  - experimentos: 332 passed + 1 skipped (o `E2E_ALLOW_REAL_MODELS` não foi autorizado);
+  - `ruff check` e `ruff format --check` (incluindo `examples` e `docs`), `okf_lint` e `git diff --check`: OK. Duas assinaturas foram ajustadas à mão para o formato.
+- **Registrado sem resolver:**
+  - problemas arquiteturais A1–A5;
+  - redundâncias entre os testes de integração dos componentes e os do runner (R2 não aprovado);
+  - o `FakeDetector` definido em 5 arquivos.
+- **Documentação:** [plano](plans/2026-12-04-plan-integration-tests.md) e índice, [suíte de testes](references/test-suite.md) (critério de classificação e marcador), [testar localmente](playbooks/test-locally.md), [estrutura](references/repository-structure.md), [status](references/status.md), [handoff](handoff.md) e [proveniência](references/provenance.md). A informação desatualizada sobre a migração "sem commit" foi corrigida: ela está em `e17aa11` (PR #16), e a documentação de 02/12/2026, no PR #15.
+- A reclassificação R1 foi feita depois, em mudança separada (entrada acima).
+
+**Migração definitiva: `Step.execute()` + `WorkflowRunner`; `StepSelector` e `ComponentExecutor` removidos** ([ADR 016](adr/016-step-execution-and-workflow-runner.md); VISRES-309 e VISRES-307; plano de migração aprovado pelo usuário; commit `e17aa11` na `feature/workflow-runner`, PR #16)
+
+- **Experimento antes da decisão** ([plano](plans/2026-12-04-plan-step-execution-experiment.md), [relatório](reports/2026-12-04-step-execution-experiment.md)):
+  - foi feito num subpacote experimental isolado, só com arquivos novos;
+  - os ajustes aprovados foram a conferência explícita de conclusão e os testes de consistência das saídas;
+  - resultado: 459 passed + 1 skipped. O usuário aprovou e adotou a arquitetura.
+- **Organização do Git** (autorizada por etapas):
+  - `git fetch`: a `rc` já tem os PRs #12 e #13 (`fe32101`);
+  - os arquivos versionados da `rc` em `experiments/` não conflitam com os locais;
+  - backup em `outputs/backups/2026-12-04-pre-migracao/`, com o `SHA256SUMS` conferido;
+  - a documentação de 02/12/2026 foi separada no commit `f75fdfb`, na branch `docs/visao-arquitetura`, sobre a `rc`. Para o hook do pre-commit passar sem desativá-lo, os arquivos do experimento foram afastados temporariamente e restaurados, com a restauração conferida por `diff -rq` e `cmp`;
+  - a branch `feature/workflow-runner` foi criada sobre ela.
+- **Código:**
+  - `Step.execute()` em `mlops_workflows/pipeline/step.py`;
+  - pacote novo `mlops_workflows/workflow_runner/`, com `WorkflowRunner` e `StepExecutionError`;
+  - `ComponentExecutor` e `WorkflowRunner` retirados de `domain.py`;
+  - `mlops_workflows/step_selector/` removido;
+  - o subpacote experimental foi apagado (tem cópia no backup).
+  - Componentes, artefatos e `Pipeline` não mudaram.
+- **Testes:**
+  - novos: `tests/unit/pipeline/test_step_execute.py` (13), `tests/unit/workflow_runner/` (18) e `tests/integration/workflow_runner/` (4);
+  - `tests/unit/pipeline/conftest.py` ganhou simuladores;
+  - `tests/unit/step_selector/` (32) foi removido. Os casos de seleção foram reaproveitados no runner, e os do andamento recebido de fora foram descartados.
+- **Documentação:**
+  - novos: [ADR 016](adr/016-step-execution-and-workflow-runner.md) e [WorkflowRunner e execução das etapas](references/workflow-runner.md);
+  - [ADR 013](adr/013-step-selection.md) marcado como substituído; atualizações nos ADRs [001](adr/001-workflow-architecture.md), [012](adr/012-pipeline-structure-validation.md), [014](adr/014-pydantic-pipeline-layer.md) e [015](adr/015-terminal-steps-without-finalization.md);
+  - [seleção de etapas](references/step-selector.md) descontinuada;
+  - páginas atualizadas: [contratos](references/contracts.md), [pipeline](references/pipeline.md), [arquitetura atual do pipeline](diagrams/pipeline-architecture.md) (diagrama de classes e sequência novos), [visão geral](diagrams/architecture-overview.md) (diagramas 1 e 2 e respostas), notas de divergência em [classes](diagrams/class-model.md), [sequência](diagrams/execution-sequence.md), [fluxo](diagrams/workflow-flow.md) e [pipeline atual](diagrams/current-pipeline.md), [riscos](references/risks-and-open-questions.md) (perguntas 1 e 4, e a 5 nova), [mecanismos transitórios](references/transitional-mechanisms.md), [suíte de testes](references/test-suite.md), [estrutura](references/repository-structure.md), [status](references/status.md), [handoff](handoff.md) e [proveniência](references/provenance.md);
+  - o plano e o relatório do experimento entraram nos índices, com a nota "adotado".
+- **Verificação:**
+  - suíte: 435 passed + 1 skipped;
+  - com o YOLO ONNX real em CPU (`best.onnx`, `BloodImage_00236.jpg`): 436 passed;
+  - experimentos: 332 passed + 1 skipped. O teste real do `experiments/e2e` não foi autorizado;
+  - `ruff check`, `ruff format --check` (incluindo `docs`) e `okf_lint`: OK;
+  - não restou referência às classes removidas no código, exceto a docstring que cita a origem dos testes.
+- **Limitações registradas e não resolvidas:**
+  - conferência depois da escrita;
+  - referências compartilhadas mutáveis;
+  - sem *rollback*;
+  - caminhos fixos;
+  - passagem de artefatos sem conferência;
+  - execução distribuída e concorrente fora do escopo.
+- **Fluxo completo com o modelo real** (pedido e autorizado pelo usuário depois da revisão do script):
+  - o teste de 436 passed só rodava o YOLO real no teste do detector que já existia;
+  - um script no scratchpad, executado com `uv run --offline --no-sync`, levou o pipeline `detect → (visualize, count)` ao `WorkflowRunner` com o `YoloDetector` real em `CPUExecutionProvider`;
+  - resultado: ordem `detect → visualize → count`, 17 detecções (RBC 15, WBC 1, Platelets 1) e os três arquivos com o mesmo SHA-256 da demonstração manual de 02/12/2026.
+- **Mermaid não validado:**
+  - os blocos alterados não foram renderizados;
+  - o Mermaid CLI usado em 02/12/2026 ficava no scratchpad daquela sessão e não existe mais;
+  - não há Mermaid nem navegador headless disponível no ambiente, e instalar exigiria rede e autorização;
+  - foi feita só uma revisão manual: não há nós órfãos (`SS`, `CE`) e as classes de estilo continuam coerentes.
+
+## 2026-12-02
+
+**Diagramas renderizados e revisados; material local da apresentação** (pedido e autorizações do usuário: Mermaid CLI isolado e execução do ONNX local; nada commitado)
+
+- **Renderizador:** `@mermaid-js/mermaid-cli` 11.12.0, com versão fixada, instalado fora do projeto (scratchpad da sessão, com o Chromium do Puppeteer na mesma pasta).
+  - A versão 12.2.0 foi descartada porque exige Node ≥ 22; a máquina tem Node 20.19.2.
+  - Nada global; `pyproject.toml` e `uv.lock` intocados.
+- **Revisão de [visão geral da arquitetura](diagrams/architecture-overview.md)**, a partir das imagens renderizadas e inspecionadas, sem mudar o significado técnico:
+  - **Diagrama 1:** as ligações passaram a ser entre camadas, e não entre nós. Ligações de nós para fora de um subgrafo faziam o Mermaid ignorar a direção e deixavam o diagrama alto e desalinhado. As camadas ganharam numeração ① a ④ e a legenda entrou na imagem.
+  - **Diagrama 1, mudanças de conteúdo:**
+    - o nó `Component` virou o título da camada de componentes;
+    - a seta tracejada `ComponentExecutor → Component` virou texto no próprio nó ("chamará prepare → execute dos componentes"), sem mudar o significado.
+  - **Subgrafos sem ligações internas:** usam `direction TB`. Com `LR`, os nós ficavam empilhados.
+  - **Diagrama de classes:**
+    - passou a `direction LR`, mais legível;
+    - ganhou cores por estado com `style` por classe (`cssClass` não teve efeito visual no 11.12.0);
+    - perdeu a multiplicidade `"1"` em `Event → ArtifactReference`, que se sobrepunha a `"0..*"`.
+  - **Demonstração:** rótulos `prepare: materialize` e `execute: dematerialize` e os resultados verificados (17 detecções; RBC 15, WBC 1, Platelets 1).
+- **Pasta local fora do Git:** `/home/visioer/Projetos/apresentacao-mlops-workflows/`. O diretório pai não é repositório (`git rev-parse` falha). Conteúdo:
+  - diagramas SVG e PNG;
+  - imagem original e anotada;
+  - JSONs, `SHA256SUMS` e roteiro;
+  - o script `demo/executar_demo.py`, que encadeia à mão `ObjectDetectionComponent` + `YoloDetector`, `DetectionVisualizationComponent` e `ClassCountingComponent`, sem alterar o repositório.
+- **Verificação:**
+  - os resultados da execução das 14:09 foram copiados sem sobrescrever os originais;
+  - o ensaio do roteiro, rodado com o ONNX real, produziu `detections.json`, `class_counts.json` e `annotated.png` idênticos byte a byte (`cmp`), também no plano B, que roda sem inferência;
+  - os SVG foram abertos no Chromium headless, com todos os rótulos presentes.
+- **Limitação:** a renderização no GitHub não foi conferida, inclusive o `style` do diagrama de classes.
+
+**Visão geral da arquitetura para apresentação ao time** (só documentação; plano aprovado pelo usuário com ajustes; nada commitado)
+
+- **Novo:** [visão geral da arquitetura](diagrams/architecture-overview.md), com legenda de quatro estados (`rc`, PR aberto, experimental, não implementado). A página tem:
+  - diagrama de camadas;
+  - diagrama da demonstração manual;
+  - roteiro de apresentação;
+  - diagrama de classes;
+  - respostas às 8 perguntas sobre como as camadas se ligam;
+  - evolução baseada em commits e PRs;
+  - o que falta para a execução ponta a ponta;
+  - quatro decisões pendentes e as divergências encontradas.
+- **Investigação:** código de `mlops_workflows/`, `origin/rc`, `gh pr list` e `git grep` nas branches remotas. Nenhuma branch implementa `ComponentExecutor`, `WorkflowRunner`, `PipelineSelector` ou `PipelineRepository`. Na `rc` ainda estão o `Step` e o `Pipeline` antigos (dataclasses).
+- **Demonstração executada** com o YOLO real (`best.onnx`, `BloodImage_00236.jpg`), com saída fora do repositório:
+  - `examples/demo_class_counting.py --model` gerou 17 detecções (15 RBC, 1 WBC, 1 plaqueta);
+  - o `DetectionVisualizationComponent` rodou sobre o `detections.json` salvo, e a imagem anotada foi conferida visualmente;
+  - o trecho Python da página foi executado como documentado.
+- **Achado:** o trecho de visualização rodado por caminho (`uv run python arquivo.py`) fora do repositório falha com `ModuleNotFoundError`. A página documenta a forma que funciona: `uv run python - < arquivo.py`, a partir da raiz do repositório.
+- **Decisões pendentes registradas** em [riscos](references/risks-and-open-questions.md#perguntas-pendentes), sem ADR:
+  - dono do destino das saídas;
+  - passagem de artefatos entre etapas;
+  - ligação do `Event.sensor_data` à primeira etapa;
+  - identidade no `StepSelector` e execução distribuída.
+- **Divergências apontadas, sem reescrever ADRs:**
+  - assinatura do `ComponentExecutor` no ADR 001;
+  - `"2..*" Step` no modelo de classes;
+  - status do ADR 012 ("não foi commitado");
+  - modelo antigo na `rc`;
+  - `prepare()` do `ObjectDetectionComponent`;
+  - `isinstance` nos componentes;
+  - responsabilidade dupla na docstring do `PipelineSelector`.
+- **Atualizados:**
+  - índices de `docs/` e de `diagrams/`;
+  - uma linha de link em `pipeline-architecture.md` e em `current-pipeline.md`, sem alterar o Mermaid;
+  - `status.md` (integração por branch e caminho `--model` executado);
+  - `risks-and-open-questions.md`, `provenance.md` e `handoff.md`.
+- **Não alterados:** código, contratos, componentes, experimentos, ADRs e diagramas do ADR 001.
+- **Mermaid não renderizado localmente** (não há renderizador instalado); conferir no GitHub.
 
 ## 2026-12-01
 

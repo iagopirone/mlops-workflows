@@ -1,6 +1,10 @@
-"""Provide example execution report data shared by the report tests.
+"""Provide example data shared by unit and integration artifact tests.
 
-The builders return valid objects by default. Each test passes only the
+This is the smallest scope common to ``tests/unit/artifacts/`` and
+``tests/integration/artifacts/``. No fixture here is ``autouse``: each one runs
+only for the tests that request it by name.
+
+The report builders return valid objects by default. Each test passes only the
 fields it changes, so the intent of the test stays visible at the call site.
 """
 
@@ -9,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from mlops_workflows.artifacts.detection.detection import Detection
 from mlops_workflows.artifacts.report.execution_report import (
     ArtifactRecord,
     Evaluation,
@@ -166,3 +171,12 @@ def make_evaluation() -> Callable[..., Evaluation]:
 def make_report() -> Callable[..., ExecutionReport]:
     """Build a valid report with YOLO and MIRAGE, overriding the given fields."""
     return report
+
+
+@pytest.fixture
+def detections() -> list[Detection]:
+    """Provide detections with and without confidence."""
+    return [
+        Detection(cls="WBC", conf=0.95, box=[10, 20, 100, 200]),
+        Detection(cls="RBC", conf=None, box=[30.5, 40, 150, 250.25]),
+    ]

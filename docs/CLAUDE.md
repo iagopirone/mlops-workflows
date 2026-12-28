@@ -65,4 +65,6 @@ uv run python scripts/okf_lint.py           # estrutura, frontmatter, índices, 
 ruff_files | xargs uv run ruff format --check   # função ruff_files no CLAUDE.md da raiz; verifica blocos Python nos .md
 ```
 
+Se o seu ambiente definir no `CLAUDE.local.md` comandos equivalentes a estes, use os de lá (regra da seção "Verificação" do `CLAUDE.md` da raiz).
+
 O que o validador verifica (e o que não verifica) está em [`references/okf-guidelines.md`](references/okf-guidelines.md#validador-local).
