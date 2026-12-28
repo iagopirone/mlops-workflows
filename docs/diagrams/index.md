@@ -2,6 +2,7 @@
 
 Documentos vivos com Mermaid embutido.
 
+* [Visão geral da arquitetura](architecture-overview.md) - Camadas do projeto, estado de integração de cada peça (rc, PR aberto, experimental, não implementado), demonstração manual, roteiro de apresentação e o que falta para a orquestração.
 * [Arquitetura atual do pipeline](pipeline-architecture.md) - Estrutura vigente de Pipeline, Step e StepSelector, sem etapa de finalização, com várias etapas terminais e a conclusão a cargo do futuro WorkflowRunner.
 * [Modelo de classes (ADR 001)](class-model.md) - Classes propostas do orquestrador, artefatos e componentes, conforme o ADR 001.
 * [Pipeline atual e fluxo-alvo](current-pipeline.md) - Fluxo implementado e verificado, fluxo-alvo do desafio MIRAGE e mapa dos diagramas do ADR 001.

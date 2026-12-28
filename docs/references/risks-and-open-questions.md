@@ -58,3 +58,12 @@ sources:
 - Mecanismo do `MirageAnswerer`: subprocesso ou HTTP? Depende do ambiente da GPU.
 - Multi-imagem (ponto forte do MIRAGE): é necessário para o caso de uso?
 - Onde conseguir anotações verdadeiras para medir a localização?
+
+### Orquestração (registradas em 02/12/2026, sem decisão)
+
+Identificadas ao montar a [visão geral da arquitetura](../diagrams/architecture-overview.md#decisões-pendentes-para-o-time). Ficam para discussão com o time; nenhuma solução foi implementada e não há ADR.
+
+1. **Quem define o destino das saídas?** O componente recebe `output_reference` no construtor, e o `Step` também declara `output_artifacts`; nada confere se coincidem. Relacionada à VISRES-304 (quem guarda as saídas de cada execução).
+2. **Como os artefatos passam de uma etapa para a outra?** Hoje só porque as etapas compartilham as mesmas instâncias de referência (o mesmo caminho em disco). O `Pipeline` não confere se as entradas de uma etapa são saídas de outra.
+3. **Como o `Event.sensor_data` chega à primeira etapa?** O `Step` é imutável e compartilhado entre execuções, com caminhos fixos; cada evento traz uma entrada diferente. Relacionada às VISRES-303 e 309.
+4. **Execução distribuída:** o `StepSelector` compara as etapas por identidade (`is`) com as do pipeline ([ADR 013](../adr/013-step-selection.md)), o que impede reconstruir o andamento em outro processo ou máquina sem a mesma instância do pipeline.

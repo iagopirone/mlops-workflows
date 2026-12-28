@@ -18,6 +18,8 @@ evidence_basis: [verified, approved, proposal]
 
 Este diagrama mostra a arquitetura **vigente**: código verificado e versionado em 01/12/2026 (PR #12 e PR da VISRES-308). As decisões estão nos ADRs [012](../adr/012-pipeline-structure-validation.md), [013](../adr/013-step-selection.md), [014](../adr/014-pydantic-pipeline-layer.md) e [015](../adr/015-terminal-steps-without-finalization.md). Os diagramas históricos do ADR 001 ([fluxo](workflow-flow.md), [classes](class-model.md), [sequência](execution-sequence.md)) continuam preservados, com notas de divergência.
 
+> Para a visão de todas as camadas e o estado de integração de cada peça (rc ou PR aberto), veja a [visão geral da arquitetura](architecture-overview.md) (02/12/2026).
+
 ## Pipeline de exemplo: etapas terminais
 
 ```mermaid

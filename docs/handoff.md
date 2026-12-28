@@ -17,7 +17,7 @@ sources:
   title: Código, testes e execuções locais
 ---
 
-# Handoff — última atualização: 01/12/2026
+# Handoff — última atualização: 02/12/2026
 
 > Leia este arquivo primeiro. Depois: [status](references/status.md), [log](log.md), as [invariantes](references/invariants.md) e a página técnica da tarefa em curso (índice em [index](index.md)). Regras da documentação: `docs/CLAUDE.md` e [diretrizes OKF](references/okf-guidelines.md). **Modo de trabalho: planejar → executar → validar → documentar, com aprovação do usuário antes de executar.** **O código é a fonte de verdade**; se divergir deste texto, confie no código e corrija este arquivo.
 
@@ -51,7 +51,11 @@ Workflow modular de inferência de ML em Python, com componentes intercambiávei
 - **`Step`/`Pipeline` (VISRES-305; revisto em 01/12/2026):** ficam em `mlops_workflows/pipeline/`. São modelos Pydantic estritos e imutáveis na estrutura (`frozen`, tuplas; imutabilidade rasa) ([ADR 014](adr/014-pydantic-pipeline-layer.md)), e tipo e estrutura levantam `ValidationError`. `depends_on` guarda **identificadores**. **`Pipeline(pipeline_id, steps)`, sem finalização e sem `all_steps`** ([ADR 015](adr/015-terminal-steps-without-finalization.md)): todas as etapas são iguais, pode haver várias etapas terminais, e a ordem de declaração é livre. O workflow só termina com sucesso quando todas as etapas foram concluídas, estado acompanhado pelo `WorkflowRunner`. Veja [pipeline](references/pipeline.md) e [ADR 012](adr/012-pipeline-structure-validation.md).
 - **`StepSelector` (VISRES-308, 30/11/2026):** fica em `mlops_workflows/step_selector/`, sem estado; `execute(pipeline, started_steps: list[Step], completed_steps: list[Step]) -> list[Step]`; `started_steps` cumulativo; etapas recebidas comparadas por identidade com as do pipeline; seleção por `step_name` na ordem de declaração de `pipeline.steps` (ADR 015); `InvalidExecutionStateError(ValueError)` para andamento inconsistente. Veja [seleção de etapas](references/step-selector.md) e [ADR 013](adr/013-step-selection.md).
 
-## 3. Estado do Git (01/12/2026)
+## 3. Estado do Git (02/12/2026)
+
+- **02/12/2026:** ainda na `feature/selecao-etapas` (HEAD `529d428`). Há alterações **não commitadas**, só em `docs/`: o arquivo novo `docs/diagrams/architecture-overview.md` e os documentos vivos listados no [log](log.md#2026-12-02). O `experiments/` continua não versionado e intocado.
+
+Estado em 01/12/2026:
 
 - **Branch atual: `feature/selecao-etapas` (VISRES-308).** Em 01/12/2026, com autorização, avançou por fast-forward até a ponta do PR #12 e recebeu dois commits (código e documentação). PR novo com base `feature/estrutura-pipeline` (link no log de 01/12/2026, registrado depois da abertura).
 - **PR #12 (`feature/estrutura-pipeline`, VISRES-305)** recebeu em 01/12/2026 três commits novos, sem reescrever histórico: processo (`CLAUDE.md` e playbooks), código (`Step`/`Pipeline`) e documentação (ADRs 014 e 015). Nenhum merge, rebase nem force-push.
@@ -130,6 +134,15 @@ Estado anterior (19/11/2026):
   - separar a pesquisa do MIRAGE e a revisão do parser em relatórios (opcional, ver [plano da reorganização](plans/2026-11-18-plan-docs-restructure.md)).
 
 ## 6. Última tarefa executada
+
+02/12/2026 (tarde): **diagramas renderizados com o Mermaid CLI e revisados**, e material da apresentação preparado fora do Git em `/home/visioer/Projetos/apresentacao-mlops-workflows/` (diagramas, resultados reais, script e roteiro). Veja o [log](log.md#2026-12-02).
+
+02/12/2026: **visão geral da arquitetura para apresentação ao time** ([diagrama](diagrams/architecture-overview.md)). Só documentação, sem commit:
+- dois diagramas principais e o da demonstração manual (YOLO real executado: 17 detecções), roteiro de apresentação, evolução por commits e PRs;
+- quatro decisões pendentes registradas em [riscos](references/risks-and-open-questions.md#perguntas-pendentes);
+- divergências apontadas na página.
+
+Veja o [log](log.md#2026-12-02).
 
 01/12/2026 (noite): **versionamento autorizado e executado.** PR #12 com três commits novos (processo, código e documentação da VISRES-305) e `feature/selecao-etapas` com dois commits da VISRES-308 e PR novo empilhado. Cada estado foi validado numa cópia isolada antes do commit. Veja o [log](log.md#2026-12-01).
 
@@ -218,6 +231,15 @@ Veja o [log](log.md) para o histórico completo.
 
 ## 9. Próxima ação concreta
 
+**Agora (02/12/2026):** o usuário revisa a [visão geral da arquitetura](diagrams/architecture-overview.md) antes de qualquer publicação ou versionamento. Pendências:
+- **Não publicar** a página privada sem pedido.
+- **Não commitar** sem autorização. A branch é a `feature/selecao-etapas`; um commit aqui entraria no PR #13. Onde versionar essa documentação é decisão do usuário.
+- **Conferir a renderização do Mermaid no GitHub.** Localmente, ela foi conferida com o Mermaid CLI 11.12.0.
+- **Material da apresentação (local, fora do Git):** `/home/visioer/Projetos/apresentacao-mlops-workflows/`. O roteiro está em `demo/roteiro-apresentacao.md`. Não versionar nem publicar.
+- **Levar as quatro decisões pendentes ao time.**
+
+Os PRs #12 e #13 continuam aguardando revisão, como abaixo.
+
 **Agora (01/12/2026):** o PR #12 (VISRES-305) e o PR da VISRES-308 aguardam revisão, na ordem #8 → #12 → PR da 308. Nenhum merge sem autorização. Só com autorização: registrar o número do PR da 308 num commit de documentação e comentar nas tarefas do Jira.
 
 Situação anterior (01/12/2026, noite): divisão em processo, A1, A2, B1 e B2 aprovada e executada; detalhes no [log](log.md#2026-12-01).
@@ -270,6 +292,7 @@ Histórico da frente anterior:
 
 ## 10. Arquivos para retomar
 
+- Visão geral para o time (02/12/2026): `docs/diagrams/architecture-overview.md`.
 - Seleção de etapas (VISRES-308): `mlops_workflows/step_selector/{step_selector,invalid_execution_state_error}.py`, `tests/unit/step_selector/` (`conftest.py`, `test_step_selector.py`).
 - Pipeline (VISRES-305): `mlops_workflows/pipeline/{step,pipeline}.py` (Pydantic e sem finalização desde 01/12/2026; `invalid_pipeline_error.py` removido), `mlops_workflows/domain.py`, `tests/unit/pipeline/` (`conftest.py`, `test_step.py`, `test_pipeline.py`, `test_example_pipeline.py`).
 - Contagem de classes (VISRES-337): `mlops_workflows/artifacts/class_count/`, `mlops_workflows/components/class_counting/`, `examples/demo_class_counting.py`, testes em `tests/{unit,integration}/components/class_counting/` e `tests/unit/artifacts/class_count/`.

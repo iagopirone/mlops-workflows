@@ -2,6 +2,73 @@
 
 Entradas da mais recente para a mais antiga. Datas absolutas. Formato e regras em [diretrizes OKF](references/okf-guidelines.md#log).
 
+## 2026-12-02
+
+**Diagramas renderizados e revisados; material local da apresentação** (pedido e autorizações do usuário: Mermaid CLI isolado e execução do ONNX local; nada commitado)
+
+- **Renderizador:** `@mermaid-js/mermaid-cli` 11.12.0, com versão fixada, instalado fora do projeto (scratchpad da sessão, com o Chromium do Puppeteer na mesma pasta).
+  - A versão 12.2.0 foi descartada porque exige Node ≥ 22; a máquina tem Node 20.19.2.
+  - Nada global; `pyproject.toml` e `uv.lock` intocados.
+- **Revisão de [visão geral da arquitetura](diagrams/architecture-overview.md)**, a partir das imagens renderizadas e inspecionadas, sem mudar o significado técnico:
+  - **Diagrama 1:** as ligações passaram a ser entre camadas, e não entre nós. Ligações de nós para fora de um subgrafo faziam o Mermaid ignorar a direção e deixavam o diagrama alto e desalinhado. As camadas ganharam numeração ① a ④ e a legenda entrou na imagem.
+  - **Diagrama 1, mudanças de conteúdo:**
+    - o nó `Component` virou o título da camada de componentes;
+    - a seta tracejada `ComponentExecutor → Component` virou texto no próprio nó ("chamará prepare → execute dos componentes"), sem mudar o significado.
+  - **Subgrafos sem ligações internas:** usam `direction TB`. Com `LR`, os nós ficavam empilhados.
+  - **Diagrama de classes:**
+    - passou a `direction LR`, mais legível;
+    - ganhou cores por estado com `style` por classe (`cssClass` não teve efeito visual no 11.12.0);
+    - perdeu a multiplicidade `"1"` em `Event → ArtifactReference`, que se sobrepunha a `"0..*"`.
+  - **Demonstração:** rótulos `prepare: materialize` e `execute: dematerialize` e os resultados verificados (17 detecções; RBC 15, WBC 1, Platelets 1).
+- **Pasta local fora do Git:** `/home/visioer/Projetos/apresentacao-mlops-workflows/`. O diretório pai não é repositório (`git rev-parse` falha). Conteúdo:
+  - diagramas SVG e PNG;
+  - imagem original e anotada;
+  - JSONs, `SHA256SUMS` e roteiro;
+  - o script `demo/executar_demo.py`, que encadeia à mão `ObjectDetectionComponent` + `YoloDetector`, `DetectionVisualizationComponent` e `ClassCountingComponent`, sem alterar o repositório.
+- **Verificação:**
+  - os resultados da execução das 14:09 foram copiados sem sobrescrever os originais;
+  - o ensaio do roteiro, rodado com o ONNX real, produziu `detections.json`, `class_counts.json` e `annotated.png` idênticos byte a byte (`cmp`), também no plano B, que roda sem inferência;
+  - os SVG foram abertos no Chromium headless, com todos os rótulos presentes.
+- **Limitação:** a renderização no GitHub não foi conferida, inclusive o `style` do diagrama de classes.
+
+**Visão geral da arquitetura para apresentação ao time** (só documentação; plano aprovado pelo usuário com ajustes; nada commitado)
+
+- **Novo:** [visão geral da arquitetura](diagrams/architecture-overview.md), com legenda de quatro estados (`rc`, PR aberto, experimental, não implementado). A página tem:
+  - diagrama de camadas;
+  - diagrama da demonstração manual;
+  - roteiro de apresentação;
+  - diagrama de classes;
+  - respostas às 8 perguntas sobre como as camadas se ligam;
+  - evolução baseada em commits e PRs;
+  - o que falta para a execução ponta a ponta;
+  - quatro decisões pendentes e as divergências encontradas.
+- **Investigação:** código de `mlops_workflows/`, `origin/rc`, `gh pr list` e `git grep` nas branches remotas. Nenhuma branch implementa `ComponentExecutor`, `WorkflowRunner`, `PipelineSelector` ou `PipelineRepository`. Na `rc` ainda estão o `Step` e o `Pipeline` antigos (dataclasses).
+- **Demonstração executada** com o YOLO real (`best.onnx`, `BloodImage_00236.jpg`), com saída fora do repositório:
+  - `examples/demo_class_counting.py --model` gerou 17 detecções (15 RBC, 1 WBC, 1 plaqueta);
+  - o `DetectionVisualizationComponent` rodou sobre o `detections.json` salvo, e a imagem anotada foi conferida visualmente;
+  - o trecho Python da página foi executado como documentado.
+- **Achado:** o trecho de visualização rodado por caminho (`uv run python arquivo.py`) fora do repositório falha com `ModuleNotFoundError`. A página documenta a forma que funciona: `uv run python - < arquivo.py`, a partir da raiz do repositório.
+- **Decisões pendentes registradas** em [riscos](references/risks-and-open-questions.md#perguntas-pendentes), sem ADR:
+  - dono do destino das saídas;
+  - passagem de artefatos entre etapas;
+  - ligação do `Event.sensor_data` à primeira etapa;
+  - identidade no `StepSelector` e execução distribuída.
+- **Divergências apontadas, sem reescrever ADRs:**
+  - assinatura do `ComponentExecutor` no ADR 001;
+  - `"2..*" Step` no modelo de classes;
+  - status do ADR 012 ("não foi commitado");
+  - modelo antigo na `rc`;
+  - `prepare()` do `ObjectDetectionComponent`;
+  - `isinstance` nos componentes;
+  - responsabilidade dupla na docstring do `PipelineSelector`.
+- **Atualizados:**
+  - índices de `docs/` e de `diagrams/`;
+  - uma linha de link em `pipeline-architecture.md` e em `current-pipeline.md`, sem alterar o Mermaid;
+  - `status.md` (integração por branch e caminho `--model` executado);
+  - `risks-and-open-questions.md`, `provenance.md` e `handoff.md`.
+- **Não alterados:** código, contratos, componentes, experimentos, ADRs e diagramas do ADR 001.
+- **Mermaid não renderizado localmente** (não há renderizador instalado); conferir no GitHub.
+
 ## 2026-12-01
 
 **VISRES-308 — `StepSelector` versionado em PR empilhado sobre o #12** (autorizado pelo usuário; nenhum merge)
