@@ -17,7 +17,7 @@ sources:
   title: Código, testes e execuções locais
 ---
 
-# Handoff — última atualização: 07/12/2026
+# Handoff — última atualização: 28/12/2026
 
 > Leia este arquivo primeiro. Depois: [status](references/status.md), [log](log.md), as [invariantes](references/invariants.md) e a página técnica da tarefa em curso (índice em [index](index.md)). Regras da documentação: `docs/CLAUDE.md` e [diretrizes OKF](references/okf-guidelines.md). **Modo de trabalho: planejar → executar → validar → documentar, com aprovação do usuário antes de executar.** **O código é a fonte de verdade**; se divergir deste texto, confie no código e corrija este arquivo.
 
@@ -106,7 +106,9 @@ Estado anterior (19/11/2026):
 
 - Branch: `feature/integracao-mirage`, criada a partir de `d0fb7f2` (fim de `feature/implementar-componentes`). PR #3 (`feature/implementar-componentes` → `rc`): **aberto**, não mesclado.
 - **Versionamento autorizado pelo usuário em 19/11/2026:** todo o trabalho da integração, dos experimentos e da documentação foi dividido em 12 commits por responsabilidade ([plano de commits](plans/2026-11-17-plan-commits.md), atualização de 19/11/2026), enviado para `origin` e aberto como **PR empilhado** com base em `feature/implementar-componentes`. Depois que o #3 for mesclado, a base do PR pode passar para `rc`. Confira o número do PR com `gh pr list`.
-- Ficam fora do Git (`.gitignore`): `experiments/*/{.venv,models,bin,data,outputs}`, `outputs/` da raiz e `__pycache__/`.
+- Ficam fora do Git: `.venv/`, `outputs/`, `__pycache__/` e, por dois mecanismos:
+  - os `.gitignore` de cada experimento;
+  - desde 01/12/2026 (decisão do usuário: dado pesado sempre no `.gitignore`), também o `.gitignore` da raiz, com `experiments/*/{models,bin,data,inputs}/` e `*.onnx`, `*.gguf`, `*.safetensors`, `*.pt`, `*.pth`, `*.ckpt`, `*.tar.gz`, `*.zip` (PR #14).
 - Existem 2 stashes antigos (`stash@{0}`, `stash@{1}`) de outras branches: não mexer.
 - **Regra:** novos commits, push, reset, clean, rebase ou troca de branch só com autorização do usuário.
 
@@ -144,6 +146,9 @@ Estado anterior (19/11/2026):
 - **Testes de integração (04/12/2026):** T1–T12 aprovados e commitados em `cd7ef1e`. A reclassificação R1, com o critério do [plano](plans/2026-12-04-plan-integration-tests.md#4-critério-de-classificação-r1) e incluindo o relatório (aprovado pelo usuário), está feita, verificada e commitada em `fedec66`. O R2 não foi aprovado.
 - **Próximas tarefas do Jira sugeridas:** 303 (`Event`), 306 (`PipelineRepository`), 304 (`Step`: falta decidir quem guarda as saídas de cada execução) e 310 (`PipelineSelector`). A 307 e a 309 foram cobertas pelo ADR 016.
 - **Aguardando o usuário:**
+  0. Revisar o playbook [criar um experimento](playbooks/create-experiment.md) (01/12/2026, PR #14) e decidir:
+     - as **propostas**: critério de sucesso prévio; promover, continuar ou descartar; variável de autorização em todo experimento;
+     - a I11 × os adaptadores próprios do Florence-2 e do Qwen3-VL.
   1. Aprovar o resultado da reorganização.
   2. **Próxima prioridade indicada pelo usuário (não iniciada):** testes de ponta a ponta dos dois pipelines, com um relatório de execução persistido como artefato, contendo os resultados e as evidências de cada pipeline. Começa por um **plano** para aprovação.
   3. Revisar o PR empilhado da branch `feature/integracao-mirage` (commits feitos em 19/11/2026).
@@ -158,6 +163,15 @@ Estado anterior (19/11/2026):
   - separar a pesquisa do MIRAGE e a revisão do parser em relatórios (opcional, ver [plano da reorganização](plans/2026-11-18-plan-docs-restructure.md)).
 
 ## 6. Última tarefa executada
+
+28/12/2026: **PR #14 — `rc` integrada de novo na `docs/playbook-experimentos`**, depois do merge dos PRs #15, #16 e #17. Os conflitos eram só de documentação (`handoff`, `log`, `status` e `provenance`), e as entradas dos dois lados foram mantidas, por data. Veja o [log](log.md#2026-12-28).
+
+15/12/2026: **PR #14 — `rc` integrada na `docs/playbook-experimentos`** para resolver o conflito apontado na revisão:
+- merge com commit, sem rebase nem force push;
+- nos conflitos de `handoff`, `log`, `status` e `provenance`, valeu a versão da `rc`, com as contribuições do PR reaplicadas;
+- o aviso do playbook sobre o código ausente dos experimentos foi atualizado.
+
+Veja o [log](log.md#2026-12-15). O trabalho mais recente (#15 a #21) está nas branches empilhadas, não nesta.
 
 07/12/2026: **auditoria das instruções dos agentes.** O `CLAUDE.md` (seção "Verificação") e o `docs/CLAUDE.md` (seção "Validação") passaram a mandar usar os comandos equivalentes do `CLAUDE.local.md` quando o ambiente os definir, com a mesma cobertura, inclusive o Ruff de `experiments/` (que passou: 31 arquivos). Esta página, o [status](references/status.md), a [suíte de testes](references/test-suite.md) e o [plano](plans/2026-12-04-plan-integration-tests.md) deixaram de dizer que o R1 está sem commit. Veja o [log](log.md#2026-12-07).
 
@@ -175,6 +189,8 @@ Estado anterior (19/11/2026):
 - divergências apontadas na página.
 
 Veja o [log](log.md#2026-12-02).
+
+01/12/2026 (tarde): **playbook [criar um experimento](playbooks/create-experiment.md)** e **`.gitignore` para dado pesado** (PR #14; só documentação e `.gitignore`).
 
 01/12/2026 (noite): **versionamento autorizado e executado.** PR #12 com três commits novos (processo, código e documentação da VISRES-305) e `feature/selecao-etapas` com dois commits da VISRES-308 e PR novo empilhado. Cada estado foi validado numa cópia isolada antes do commit. Veja o [log](log.md#2026-12-01).
 
