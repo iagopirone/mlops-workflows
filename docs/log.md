@@ -2,6 +2,60 @@
 
 Entradas da mais recente para a mais antiga. Datas absolutas. Formato e regras em [diretrizes OKF](references/okf-guidelines.md#log).
 
+## 2026-12-04
+
+**Migração definitiva: `Step.execute()` + `WorkflowRunner`; `StepSelector` e `ComponentExecutor` removidos** ([ADR 016](adr/016-step-execution-and-workflow-runner.md); VISRES-309 e VISRES-307; plano de migração aprovado pelo usuário; **sem commit**, aguardando revisão)
+
+- **Experimento antes da decisão** ([plano](plans/2026-12-04-plan-step-execution-experiment.md), [relatório](reports/2026-12-04-step-execution-experiment.md)):
+  - foi feito num subpacote experimental isolado, só com arquivos novos;
+  - os ajustes aprovados foram a conferência explícita de conclusão e os testes de consistência das saídas;
+  - resultado: 459 passed + 1 skipped. O usuário aprovou e adotou a arquitetura.
+- **Organização do Git** (autorizada por etapas):
+  - `git fetch`: a `rc` já tem os PRs #12 e #13 (`fe32101`);
+  - os arquivos versionados da `rc` em `experiments/` não conflitam com os locais;
+  - backup em `outputs/backups/2026-12-04-pre-migracao/`, com o `SHA256SUMS` conferido;
+  - a documentação de 02/12/2026 foi separada no commit `f75fdfb`, na branch `docs/visao-arquitetura`, sobre a `rc`. Para o hook do pre-commit passar sem desativá-lo, os arquivos do experimento foram afastados temporariamente e restaurados, com a restauração conferida por `diff -rq` e `cmp`;
+  - a branch `feature/workflow-runner` foi criada sobre ela.
+- **Código:**
+  - `Step.execute()` em `mlops_workflows/pipeline/step.py`;
+  - pacote novo `mlops_workflows/workflow_runner/`, com `WorkflowRunner` e `StepExecutionError`;
+  - `ComponentExecutor` e `WorkflowRunner` retirados de `domain.py`;
+  - `mlops_workflows/step_selector/` removido;
+  - o subpacote experimental foi apagado (tem cópia no backup).
+  - Componentes, artefatos e `Pipeline` não mudaram.
+- **Testes:**
+  - novos: `tests/unit/pipeline/test_step_execute.py` (13), `tests/unit/workflow_runner/` (18) e `tests/integration/workflow_runner/` (4);
+  - `tests/unit/pipeline/conftest.py` ganhou simuladores;
+  - `tests/unit/step_selector/` (32) foi removido. Os casos de seleção foram reaproveitados no runner, e os do andamento recebido de fora foram descartados.
+- **Documentação:**
+  - novos: [ADR 016](adr/016-step-execution-and-workflow-runner.md) e [WorkflowRunner e execução das etapas](references/workflow-runner.md);
+  - [ADR 013](adr/013-step-selection.md) marcado como substituído; atualizações nos ADRs [001](adr/001-workflow-architecture.md), [012](adr/012-pipeline-structure-validation.md), [014](adr/014-pydantic-pipeline-layer.md) e [015](adr/015-terminal-steps-without-finalization.md);
+  - [seleção de etapas](references/step-selector.md) descontinuada;
+  - páginas atualizadas: [contratos](references/contracts.md), [pipeline](references/pipeline.md), [arquitetura atual do pipeline](diagrams/pipeline-architecture.md) (diagrama de classes e sequência novos), [visão geral](diagrams/architecture-overview.md) (diagramas 1 e 2 e respostas), notas de divergência em [classes](diagrams/class-model.md), [sequência](diagrams/execution-sequence.md), [fluxo](diagrams/workflow-flow.md) e [pipeline atual](diagrams/current-pipeline.md), [riscos](references/risks-and-open-questions.md) (perguntas 1 e 4, e a 5 nova), [mecanismos transitórios](references/transitional-mechanisms.md), [suíte de testes](references/test-suite.md), [estrutura](references/repository-structure.md), [status](references/status.md), [handoff](handoff.md) e [proveniência](references/provenance.md);
+  - o plano e o relatório do experimento entraram nos índices, com a nota "adotado".
+- **Verificação:**
+  - suíte: 435 passed + 1 skipped;
+  - com o YOLO ONNX real em CPU (`best.onnx`, `BloodImage_00236.jpg`): 436 passed;
+  - experimentos: 332 passed + 1 skipped. O teste real do `experiments/e2e` não foi autorizado;
+  - `ruff check`, `ruff format --check` (incluindo `docs`) e `okf_lint`: OK;
+  - não restou referência às classes removidas no código, exceto a docstring que cita a origem dos testes.
+- **Limitações registradas e não resolvidas:**
+  - conferência depois da escrita;
+  - referências compartilhadas mutáveis;
+  - sem *rollback*;
+  - caminhos fixos;
+  - passagem de artefatos sem conferência;
+  - execução distribuída e concorrente fora do escopo.
+- **Fluxo completo com o modelo real** (pedido e autorizado pelo usuário depois da revisão do script):
+  - o teste de 436 passed só rodava o YOLO real no teste do detector que já existia;
+  - um script no scratchpad, executado com `uv run --offline --no-sync`, levou o pipeline `detect → (visualize, count)` ao `WorkflowRunner` com o `YoloDetector` real em `CPUExecutionProvider`;
+  - resultado: ordem `detect → visualize → count`, 17 detecções (RBC 15, WBC 1, Platelets 1) e os três arquivos com o mesmo SHA-256 da demonstração manual de 02/12/2026.
+- **Mermaid não validado:**
+  - os blocos alterados não foram renderizados;
+  - o Mermaid CLI usado em 02/12/2026 ficava no scratchpad daquela sessão e não existe mais;
+  - não há Mermaid nem navegador headless disponível no ambiente, e instalar exigiria rede e autorização;
+  - foi feita só uma revisão manual: não há nós órfãos (`SS`, `CE`) e as classes de estilo continuam coerentes.
+
 ## 2026-12-02
 
 **Diagramas renderizados e revisados; material local da apresentação** (pedido e autorizações do usuário: Mermaid CLI isolado e execução do ONNX local; nada commitado)

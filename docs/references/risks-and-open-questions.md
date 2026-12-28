@@ -63,7 +63,14 @@ sources:
 
 Identificadas ao montar a [visão geral da arquitetura](../diagrams/architecture-overview.md#decisões-pendentes-para-o-time). Ficam para discussão com o time; nenhuma solução foi implementada e não há ADR.
 
-1. **Quem define o destino das saídas?** O componente recebe `output_reference` no construtor, e o `Step` também declara `output_artifacts`; nada confere se coincidem. Relacionada à VISRES-304 (quem guarda as saídas de cada execução).
+1. **Quem define o destino das saídas?** O componente recebe `output_reference` no construtor, e o `Step` também declara `output_artifacts`. Relacionada à VISRES-304 (quem guarda as saídas de cada execução).
+   - **Atualização de 04/12/2026 ([ADR 016](../adr/016-step-execution-and-workflow-runner.md)):** `Step.execute()` passou a conferir se coincidem (tipo, `name`, `location`, ordem e quantidade). A fonte dupla continua, e a conferência tem limitações verificadas:
+     - só acontece **depois** de o componente gravar;
+     - só detecta divergências entre instâncias **diferentes**: uma referência compartilhada e alterada depois da montagem muda os dois lados e passa.
+   - A pergunta continua aberta para a fonte única (alternativas B–E do [plano do experimento](../plans/2026-12-04-plan-step-execution-experiment.md)).
 2. **Como os artefatos passam de uma etapa para a outra?** Hoje só porque as etapas compartilham as mesmas instâncias de referência (o mesmo caminho em disco). O `Pipeline` não confere se as entradas de uma etapa são saídas de outra.
 3. **Como o `Event.sensor_data` chega à primeira etapa?** O `Step` é imutável e compartilhado entre execuções, com caminhos fixos; cada evento traz uma entrada diferente. Relacionada às VISRES-303 e 309.
-4. **Execução distribuída:** o `StepSelector` compara as etapas por identidade (`is`) com as do pipeline ([ADR 013](../adr/013-step-selection.md)), o que impede reconstruir o andamento em outro processo ou máquina sem a mesma instância do pipeline.
+4. **Execução distribuída:** o `StepSelector` comparava as etapas por identidade (`is`) com as do pipeline ([ADR 013](../adr/013-step-selection.md)), o que impedia reconstruir o andamento em outro processo ou máquina sem a mesma instância do pipeline.
+   - **Atualização de 04/12/2026 ([ADR 016](../adr/016-step-execution-and-workflow-runner.md)):** o `StepSelector` foi removido, e a identidade deixou de existir. O `WorkflowRunner` guarda o andamento por nome, em memória, dentro de uma única chamada, e executa em sequência.
+   - **Continua aberta:** execução distribuída e concorrente, andamento persistido ou trocado por mensagens, e várias execuções simultâneas do mesmo pipeline (caminhos fixos, pergunta 3). Nenhuma foi resolvida.
+5. **Falha parcial (registrada em 04/12/2026, ADR 016):** o runner para na primeira falha e não desfaz nada; as saídas das etapas concluídas ficam no disco. Não há *rollback*, nova tentativa nem continuação de ramos independentes.
