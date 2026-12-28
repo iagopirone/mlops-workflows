@@ -3,7 +3,8 @@
 The existing components are used unchanged, with a fake detector: no model
 is loaded. ``run_manually`` chains the same components by hand, calling
 ``prepare`` and ``execute`` directly, so the comparison checks the
-orchestration, not two different processing paths.
+orchestration, not two different processing paths. The pipeline builder and
+the fake detector come from ``conftest.py``.
 """
 
 import cv2
@@ -13,95 +14,13 @@ import pytest
 from mlops_workflows.artifacts.class_count.class_count_reference import (
     ClassCountReference,
 )
-from mlops_workflows.artifacts.detection.detection import Detection
-from mlops_workflows.artifacts.detection.detection_reference import DetectionReference
-from mlops_workflows.artifacts.image.image_content import ImageContent
 from mlops_workflows.artifacts.image.image_reference import ImageReference
-from mlops_workflows.components.class_counting.class_counting_component import (
-    ClassCountingComponent,
-)
-from mlops_workflows.components.detection_visualization.detection_visualization_component import (
-    DetectionVisualizationComponent,
-)
-from mlops_workflows.components.object_detection.object_detection_component import (
-    ObjectDetectionComponent,
-)
-from mlops_workflows.components.object_detection.object_detector import ObjectDetector
 from mlops_workflows.pipeline.pipeline import Pipeline
 from mlops_workflows.pipeline.step import Step
 from mlops_workflows.workflow_runner.step_execution_error import (
     StepExecutionError,
 )
 from mlops_workflows.workflow_runner.workflow_runner import WorkflowRunner
-
-OUTPUT_FILES = ("detections.json", "annotated.png", "counts.json")
-
-
-class FakeDetector(ObjectDetector):
-    """Return predefined detections, one of them without confidence."""
-
-    def detect(self, image: np.ndarray) -> list[Detection]:
-        return [
-            Detection(cls="RBC", conf=0.9, box=[2.0, 2.0, 20.0, 20.0]),
-            Detection(cls="RBC", conf=0.4, box=[24.0, 24.0, 40.0, 40.0]),
-            Detection(cls="WBC", conf=None, box=[30.0, 5.0, 60.0, 30.0]),
-            Detection(cls="Bacteria", conf=0.7, box=[5.0, 40.0, 15.0, 60.0]),
-        ]
-
-
-def save_image(directory) -> ImageReference:
-    """Save a small patterned image and return its reference."""
-    image = np.zeros((64, 64, 3), dtype=np.uint8)
-    image[10:50, 10:50] = (40, 80, 160)
-    reference = ImageReference(name="image", location=str(directory / "image.png"))
-    ImageContent(data=image).dematerialize(reference)
-    return reference
-
-
-def build_pipeline(
-    directory,
-    image: ImageReference | None = None,
-    count_output: ClassCountReference | None = None,
-) -> Pipeline:
-    """Build detect -> (visualize, count) with outputs in ``directory``."""
-    image = image or save_image(directory)
-    detections = DetectionReference(
-        name="detections", location=str(directory / "detections.json")
-    )
-    annotated = ImageReference(
-        name="annotated_image", location=str(directory / "annotated.png")
-    )
-    counts = ClassCountReference(
-        name="class_counts", location=str(directory / "counts.json")
-    )
-
-    return Pipeline(
-        pipeline_id="blood-cells",
-        steps=(
-            Step(
-                step_name="detect",
-                component=ObjectDetectionComponent(FakeDetector(), detections),
-                input_artifacts=(image,),
-                output_artifacts=(detections,),
-            ),
-            Step(
-                step_name="visualize",
-                component=DetectionVisualizationComponent(annotated),
-                depends_on=("detect",),
-                input_artifacts=(image, detections),
-                output_artifacts=(annotated,),
-            ),
-            Step(
-                step_name="count",
-                component=ClassCountingComponent(
-                    ["RBC", "WBC", "Platelets"], count_output or counts
-                ),
-                depends_on=("detect",),
-                input_artifacts=(detections,),
-                output_artifacts=(counts,),
-            ),
-        ),
-    )
 
 
 def run_manually(pipeline: Pipeline) -> None:
@@ -127,17 +46,23 @@ def run_recording_order(pipeline: Pipeline, monkeypatch) -> list[str]:
     return order
 
 
-def test_full_flow_writes_every_output(tmp_path):
+def read_outputs(pipeline: Pipeline):
+    """Materialize the detections, the annotated image and the counts."""
+    steps = {step.step_name: step for step in pipeline.steps}
+    return (
+        steps["detect"].output_artifacts[0].materialize().data,
+        steps["visualize"].output_artifacts[0].materialize().data,
+        steps["count"].output_artifacts[0].materialize().data,
+    )
+
+
+def test_full_flow_writes_every_output(tmp_path, build_detection_pipeline):
     """Write detections, the annotated image and the counts."""
-    pipeline = build_pipeline(tmp_path)
+    pipeline = build_detection_pipeline(tmp_path)
 
     WorkflowRunner().run(pipeline)
 
-    steps = {step.step_name: step for step in pipeline.steps}
-    detections = steps["detect"].output_artifacts[0].materialize().data
-    annotated = steps["visualize"].output_artifacts[0].materialize().data
-    counts = steps["count"].output_artifacts[0].materialize().data
-
+    detections, annotated, counts = read_outputs(pipeline)
     assert len(detections) == 4
     assert detections[2].conf is None
     assert annotated.shape == (64, 64, 3)
@@ -146,15 +71,15 @@ def test_full_flow_writes_every_output(tmp_path):
     assert counts.detection_count == 4
 
 
-def test_results_match_manual_chaining(tmp_path, monkeypatch):
+def test_results_match_manual_chaining(tmp_path, monkeypatch, build_detection_pipeline):
     """Produce the same files as calling the components by hand."""
     manual_dir = tmp_path / "manual"
     runner_dir = tmp_path / "runner"
     manual_dir.mkdir()
     runner_dir.mkdir()
 
-    run_manually(build_pipeline(manual_dir))
-    order = run_recording_order(build_pipeline(runner_dir), monkeypatch)
+    run_manually(build_detection_pipeline(manual_dir))
+    order = run_recording_order(build_detection_pipeline(runner_dir), monkeypatch)
 
     assert order == ["detect", "visualize", "count"]
     for name in ("detections.json", "counts.json"):
@@ -165,31 +90,72 @@ def test_results_match_manual_chaining(tmp_path, monkeypatch):
     )
 
 
-def test_missing_input_image_fails_at_detection_without_outputs(tmp_path):
+def test_missing_input_image_fails_at_detection_without_outputs(
+    tmp_path, build_detection_pipeline, output_files
+):
     """Stop at ``detect`` and write no output file."""
     missing = ImageReference(name="image", location=str(tmp_path / "missing.png"))
-    pipeline = build_pipeline(tmp_path, image=missing)
+    pipeline = build_detection_pipeline(tmp_path, image=missing)
 
     with pytest.raises(StepExecutionError) as error:
         WorkflowRunner().run(pipeline)
 
     assert error.value.step_name == "detect"
     assert isinstance(error.value.__cause__, FileNotFoundError)
-    for name in OUTPUT_FILES:
+    for name in output_files:
         assert not (tmp_path / name).exists()
 
 
-def test_component_output_divergent_from_the_step_fails_that_step(tmp_path):
+def test_component_output_divergent_from_the_step_fails_that_step(
+    tmp_path, build_detection_pipeline
+):
     """Fail ``count`` when its component writes elsewhere than declared."""
     elsewhere = ClassCountReference(
         name="class_counts", location=str(tmp_path / "elsewhere.json")
     )
-    pipeline = build_pipeline(tmp_path, count_output=elsewhere)
+    pipeline = build_detection_pipeline(tmp_path, count_output=elsewhere)
 
     with pytest.raises(StepExecutionError) as error:
         WorkflowRunner().run(pipeline)
 
     assert error.value.step_name == "count"
     assert isinstance(error.value.__cause__, ValueError)
+    assert (tmp_path / "detections.json").exists()
+    assert (tmp_path / "annotated.png").exists()
     assert (tmp_path / "elsewhere.json").exists()
     assert not (tmp_path / "counts.json").exists()
+
+
+def test_zero_detections_keep_the_image_and_zero_the_counts(
+    tmp_path, build_detection_pipeline, fake_detector_class
+):
+    """Leave the image unchanged and count nothing when nothing is detected."""
+    pipeline = build_detection_pipeline(tmp_path, detector=fake_detector_class([]))
+
+    WorkflowRunner().run(pipeline)
+
+    detections, annotated, counts = read_outputs(pipeline)
+    original = pipeline.steps[0].input_artifacts[0].materialize().data
+    assert detections == []
+    assert np.array_equal(annotated, original)
+    assert counts.counts == {"RBC": 0, "WBC": 0, "Platelets": 0}
+    assert counts.total == 0
+    assert counts.excluded == {}
+    assert counts.detection_count == 0
+
+
+def test_jpeg_input_produces_every_output(
+    tmp_path, build_detection_pipeline, save_image, output_files
+):
+    """Accept a JPEG input; check formats and counts, not pixels."""
+    image = save_image(tmp_path, "image.jpg")
+    pipeline = build_detection_pipeline(tmp_path, image=image)
+
+    WorkflowRunner().run(pipeline)
+
+    detections, annotated, counts = read_outputs(pipeline)
+    assert all((tmp_path / name).is_file() for name in output_files)
+    assert (tmp_path / "annotated.png").read_bytes().startswith(b"\x89PNG")
+    assert annotated.shape == (64, 64, 3)
+    assert len(detections) == 4
+    assert counts.detection_count == 4

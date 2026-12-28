@@ -30,7 +30,7 @@ mlops-workflows/
 ├── mlops_workflows/
 │   ├── domain.py                      # Event, PipelineRepository + esqueleto PipelineSelector; importa Pipeline
 │   ├── pipeline/                      # Step (com execute(), ADR 016), Pipeline (Pydantic, validados na criação; PR #12 + ADR 014)
-│   ├── workflow_runner/               # WorkflowRunner, StepExecutionError (ADR 016, 04/12/2026, nc); substitui o step_selector/ removido
+│   ├── workflow_runner/               # WorkflowRunner, StepExecutionError (ADR 016, commit e17aa11); substitui o step_selector/ removido
 │   ├── artifacts/
 │   │   ├── interface.py               # ArtifactReference
 │   │   ├── content.py                 # ArtifactContent
@@ -57,13 +57,15 @@ mlops-workflows/
 ├── experiments/qwen3vl/             # Qwen3-VL-2B GGUF com llama.cpp: run_qwen.py (stdlib, teto de memória), render.py, adaptador, tests/ (nc, 18/11/2026)
 ├── experiments/florence2/           # Florence-2 isolado: venv próprio, run_florence.py, render.py, adaptador, tests/ (nc, 18/11/2026)
 ├── tests/
-│   ├── unit/artifacts/{image,video,text,detection,report,class_count}/
+│   ├── conftest.py                    # fixtures comuns à unidade e à integração dos artefatos: relatório e detections (R1, 04/12/2026, nc)
+│   ├── unit/artifacts/{image,video,text,detection,report,class_count}/   # regras das classes (validação, retorno)
 │   ├── unit/components/{object_detection,detection_visualization,visual_question_answering,text_detection_parsing,class_counting}/
-│   ├── unit/pipeline/                 # Step, Pipeline, pipeline de exemplo (PR #12) e Step.execute (test_step_execute.py, nc)
-│   ├── unit/workflow_runner/          # WorkflowRunner, com RecordingComponent local (ADR 016, nc)
-│   ├── integration/workflow_runner/   # detect → visualize + count com componentes reais e FakeDetector (ADR 016, nc)
+│   ├── unit/pipeline/                 # Step, Pipeline, pipeline de exemplo (PR #12) e Step.execute (test_step_execute.py, e17aa11)
+│   ├── unit/workflow_runner/          # WorkflowRunner, com RecordingComponent local (ADR 016, e17aa11)
+│   ├── integration/workflow_runner/   # fluxos pelo runner com componentes reais: detecção (FakeDetector no conftest.py), texto (FakeAnswerer), passagem de artefatos, falhas e reexecuções, YOLO real (real_model) (e17aa11; ampliado em cd7ef1e)
+│   ├── integration/examples/          # demo_class_counting --detections como comando (cd7ef1e)
 │   ├── unit/scripts/test_okf_lint.py  # testes do validador da documentação (nc)
-│   ├── integration/artifacts/
+│   ├── integration/artifacts/{image,video,text,detection,report,class_count}/   # arquivos gravados e lidos de verdade (text, detection, report e class_count desde o R1, 04/12/2026, nc)
 │   └── integration/components/{object_detection,detection_visualization,visual_question_answering,text_detection_parsing,class_counting}/
 ├── scripts/okf_lint.py                # validador do bundle docs/, só biblioteca padrão (nc)
 ├── docs/                              # bundle OKF (reorganizado em 18/11/2026; nc)

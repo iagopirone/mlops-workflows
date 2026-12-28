@@ -390,7 +390,7 @@ Baseada nos commits e PRs, conferidos no Git e com `gh` em 02/12/2026.
 | 26–27/11/2026 | `Step` e `Pipeline` validados na criação, com etapa de finalização num campo próprio (VISRES-305, [ADR 012](../adr/012-pipeline-structure-validation.md)) | `9810163`, `54a8bb4`; PR #12 | PR aberto |
 | 01/12/2026 | `Step` e `Pipeline` em Pydantic ([ADR 014](../adr/014-pydantic-pipeline-layer.md)); finalização removida ([ADR 015](../adr/015-terminal-steps-without-finalization.md)) | `7530817`, `3bc400b`, `c688902`; PR #12 | PR aberto |
 | 01/12/2026 | `StepSelector` (VISRES-308, [ADR 013](../adr/013-step-selection.md)) | `3efcde2`, `529d428`; PR #13 | PR aberto |
-| 04/12/2026 | `Step.execute()` e `WorkflowRunner`; `StepSelector` e `ComponentExecutor` removidos (VISRES-309 e VISRES-307, [ADR 016](../adr/016-step-execution-and-workflow-runner.md)) | branch `feature/workflow-runner`, sem commit | não versionado |
+| 04/12/2026 | `Step.execute()` e `WorkflowRunner`; `StepSelector` e `ComponentExecutor` removidos (VISRES-309 e VISRES-307, [ADR 016](../adr/016-step-execution-and-workflow-runner.md)) | branch `feature/workflow-runner`, commit `e17aa11` | PR #16 (aberto) |
 
 **O que essa sequência mostra:**
 
