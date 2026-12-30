@@ -17,7 +17,7 @@ sources:
   title: Código, testes e execuções locais
 ---
 
-# Handoff — última atualização: 17/12/2026
+# Handoff — última atualização: 23/12/2026
 
 > Leia este arquivo primeiro. Depois: [status](references/status.md), [log](log.md), as [invariantes](references/invariants.md) e a página técnica da tarefa em curso (índice em [index](index.md)). Regras da documentação: `docs/CLAUDE.md` e [diretrizes OKF](references/okf-guidelines.md). **Modo de trabalho: planejar → executar → validar → documentar, com aprovação do usuário antes de executar.** **O código é a fonte de verdade**; se divergir deste texto, confie no código e corrija este arquivo.
 
@@ -55,7 +55,12 @@ Workflow modular de inferência de ML em Python, com componentes intercambiávei
   - o `StepSelector`, o `InvalidExecutionStateError` e o `ComponentExecutor` foram **removidos** (o [ADR 013](adr/013-step-selection.md) foi substituído).
   - Veja [WorkflowRunner e execução das etapas](references/workflow-runner.md).
 
-## 3. Estado do Git (17/12/2026)
+## 3. Estado do Git (23/12/2026)
+
+- **Branch atual: `feature/execucao-paralela`**, criada em 23/12/2026 a partir da `feature/pipelines-declarativos` (`2cd2dc7`), com autorização do usuário, que pediu implementação, commit, push e PR sem aprovações intermediárias. PR empilhado sobre o **#23**; confira o número com `gh pr list --head feature/execucao-paralela`.
+- A alteração do usuário no `CLAUDE.md` continua local e fora do commit.
+
+Estado em 17/12/2026:
 
 - **Branch atual: `feature/pipelines-declarativos`**, criada em 17/12/2026 a partir da `feature/separa-apis` (`7c15e4d`), com autorização do usuário (plano aprovado).
 - **Depois da revisão crítica, o usuário autorizou** o commit, o push e o PR empilhado sobre o **#22** (`feature/separa-apis`). Confira o hash com `git log -1` e o número com `gh pr list --head feature/pipelines-declarativos`. Nenhum merge, e os outros PRs não foram tocados.
@@ -192,6 +197,14 @@ Estado anterior (19/11/2026):
   - separar a pesquisa do MIRAGE e a revisão do parser em relatórios (opcional, ver [plano da reorganização](plans/2026-11-18-plan-docs-restructure.md)).
 
 ## 6. Última tarefa executada
+
+**23/12/2026 — execução paralela das etapas independentes** ([ADR 026](adr/026-parallel-step-execution.md), [log](log.md#2026-12-23)):
+
+- `WorkflowRunner(max_workers=4)`: `ThreadPoolExecutor`; cada etapa começa assim que as suas dependências concluem; no máximo `max_workers` ao mesmo tempo; `max_workers=1` = comportamento sequencial anterior; na falha, nenhuma etapa nova e as que rodam terminam.
+- Worker 2: `--max-parallel-steps` / `MAX_PARALLEL_STEPS`.
+- Testes: 771 passed + 14 skipped; `real_model` 3 passed. Revisão adversarial: 5 achados, todos corrigidos ([ADR 026](adr/026-parallel-step-execution.md#revisão-adversarial-23122026)).
+- Medição real: sem ganho no pipeline atual (a contagem leva 0,6 ms; Lei de Amdahl); 1,44× com duas detecções independentes.
+- Limitação nova: com mais de 1 thread, uma etapa irmã em execução no momento de uma falha termina e grava as saídas.
 
 **17/12/2026 (depois do PR #23) — auditoria de testes e correções, commitadas no PR #23** ([ADR 025, atualização](adr/025-declarative-pipeline-definitions.md#atualização-de-17122026-auditoria-de-testes)):
 

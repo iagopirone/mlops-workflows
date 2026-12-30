@@ -58,7 +58,7 @@ Por isso o `Dockerfile` não instala nenhum pacote `apt`.
 | `pipeline-api` | `python -m api.pipelines` | 8001 | `MONGODB_URL`, `MONGODB_DATABASE`, `API_HOST=0.0.0.0`, `API_PORT=8001` | `mongo` saudável |
 | `execution-api` | `python -m api.executions` | 8002 | `MONGODB_URL`, `MONGODB_DATABASE`, `API_HOST=0.0.0.0`, `API_PORT=8002` | `mongo` saudável |
 | `worker-preparation` | `python -m worker.preparation` | — | `RABBITMQ_URL`, `PIPELINE_API_URL`, `EXECUTION_API_URL` | `rabbitmq` saudável, as duas APIs iniciadas |
-| `worker-execution` | `python -m worker.execution` | — | `RABBITMQ_URL`, `EXECUTION_API_URL`, `DATA_DIR=/data` | `rabbitmq` saudável, `execution-api` iniciada |
+| `worker-execution` | `python -m worker.execution` | — | `RABBITMQ_URL`, `EXECUTION_API_URL`, `DATA_DIR=/data`, `MAX_PARALLEL_STEPS` (padrão 4, [ADR 026](../adr/026-parallel-step-execution.md)) | `rabbitmq` saudável, `execution-api` iniciada |
 
 - As duas APIs usam o mesmo MongoDB e o mesmo banco (`MONGODB_DATABASE`, padrão `mlops_workflows`), cada uma com a sua coleção.
 - O `worker-execution` **não recebe** o endereço da Pipeline API. Verificado nos logs: só chamou `execution-api:8002`.
