@@ -10,6 +10,7 @@ the fake detector come from ``conftest.py``.
 import cv2
 import numpy as np
 import pytest
+from pydantic import ValidationError
 
 from mlops_workflows.artifacts.class_count.class_count_reference import (
     ClassCountReference,
@@ -81,7 +82,10 @@ def test_results_match_manual_chaining(tmp_path, monkeypatch, build_detection_pi
     run_manually(build_detection_pipeline(manual_dir))
     order = run_recording_order(build_detection_pipeline(runner_dir), monkeypatch)
 
-    assert order == ["detect", "visualize", "count"]
+    # The default runner runs the two branches together (ADR 026), so only
+    # the dependency order is fixed.
+    assert order[0] == "detect"
+    assert sorted(order[1:]) == ["count", "visualize"]
     for name in ("detections.json", "counts.json"):
         assert (manual_dir / name).read_bytes() == (runner_dir / name).read_bytes()
     assert np.array_equal(
@@ -106,24 +110,33 @@ def test_missing_input_image_fails_at_detection_without_outputs(
         assert not (tmp_path / name).exists()
 
 
-def test_component_output_divergent_from_the_step_fails_that_step(
-    tmp_path, build_detection_pipeline
-):
-    """Fail ``count`` when its component writes elsewhere than declared."""
+def test_count_output_follows_its_component(tmp_path, build_detection_pipeline):
+    """Write the counts where the component points: it is the only source."""
     elsewhere = ClassCountReference(
         name="class_counts", location=str(tmp_path / "elsewhere.json")
     )
     pipeline = build_detection_pipeline(tmp_path, count_output=elsewhere)
 
-    with pytest.raises(StepExecutionError) as error:
-        WorkflowRunner().run(pipeline)
+    WorkflowRunner().run(pipeline)
 
-    assert error.value.step_name == "count"
-    assert isinstance(error.value.__cause__, ValueError)
-    assert (tmp_path / "detections.json").exists()
-    assert (tmp_path / "annotated.png").exists()
-    assert (tmp_path / "elsewhere.json").exists()
+    assert pipeline.steps[2].output_artifacts == (elsewhere,)
+    assert (tmp_path / "elsewhere.json").is_file()
     assert not (tmp_path / "counts.json").exists()
+
+
+def test_two_steps_writing_the_same_file_are_refused_before_running(
+    tmp_path, build_detection_pipeline, output_files
+):
+    """Refuse the pipeline when ``count`` would overwrite the detections."""
+    clash = ClassCountReference(
+        name="class_counts", location=str(tmp_path / "detections.json")
+    )
+
+    with pytest.raises(ValidationError, match="write to the same location"):
+        build_detection_pipeline(tmp_path, count_output=clash)
+
+    for name in output_files:
+        assert not (tmp_path / name).exists()
 
 
 def test_zero_detections_keep_the_image_and_zero_the_counts(

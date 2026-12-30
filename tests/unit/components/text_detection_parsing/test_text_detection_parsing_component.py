@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from pydantic import ValidationError
 
 from mlops_workflows.artifacts.detection.detection import Detection
 from mlops_workflows.artifacts.detection.detection_content import DetectionContent
@@ -92,7 +93,7 @@ def test_prepare_rejects_invalid_artifacts(tmp_path, component, artifacts):
     ]
 
     for input_artifacts in invalid_inputs:
-        with pytest.raises(ValueError, match="ImageReference and a TextReference"):
+        with pytest.raises(ValidationError):
             component.prepare(input_artifacts)
 
 
@@ -154,7 +155,7 @@ def test_execute_rejects_invalid_prepared_data(component, output_reference, imag
     ]
 
     for prepared_data in invalid_inputs:
-        with pytest.raises(TypeError):
+        with pytest.raises(ValidationError):
             component.execute(prepared_data)
 
     assert not Path(output_reference.location).exists()

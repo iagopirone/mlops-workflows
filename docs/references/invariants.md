@@ -22,11 +22,16 @@ Cada regra tem a origem (ADR, decisão no log ou código). Para mudar uma invari
 | # | Invariante | Origem |
 |---|---|---|
 | I1 | Dados trafegam entre componentes como **referências** (`ArtifactReference`) e são carregados como **conteúdos** (`ArtifactContent`). `materialize()` carrega; `dematerialize(reference)` grava e devolve o local | Código (`artifacts/interface.py`, `artifacts/content.py`); [contratos](contracts.md) |
-| I2 | `Component.prepare()` devolve **conteúdos de artefatos**, não `.data`; o `.data` só é lido dentro de `execute()`. Exceção conhecida e registrada: `ObjectDetectionComponent` | [ADR 002](../adr/002-prepare-returns-artifact-contents.md) |
+| I2 | `Component.prepare()` devolve **conteúdos de artefatos**, não `.data`; o `.data` só é lido dentro de `execute()`. Vale para todos os componentes desde 10/12/2026 | [ADR 002](../adr/002-prepare-returns-artifact-contents.md), [ADR 017](../adr/017-declared-component-contract.md) |
 | I3 | `Component.execute()` devolve `list[ArtifactReference]` com as saídas gravadas | Código (`components/interface.py`) |
 | I4 | Modelos ficam atrás de interfaces injetadas no construtor (`ObjectDetector`, `VisualQuestionAnswerer`); componentes não instanciam modelos | [injeção de dependências](dependency-injection.md) |
 | I5 | Testes automatizados usam simuladores (`Fake*`). Modelos reais só em testes pulados quando não configurados (como o ONNX); **o MIRAGE nunca é carregado em testes** | [suíte de testes](test-suite.md) |
-| I6 | Classes Pydantic dos artefatos usam `strict=True` e `extra="forbid"`. Desde 01/12/2026, `Step` e `Pipeline` também usam (com `frozen=True`), e os tipos são validados pelo Pydantic, não por `isinstance` | Código; `CLAUDE.md`; [ADR 014](../adr/014-pydantic-pipeline-layer.md) |
+| I6 | Classes Pydantic dos artefatos usam `strict=True` e `extra="forbid"`. Desde 01/12/2026, `Step` e `Pipeline` também usam (com `frozen=True`), e os tipos são validados pelo Pydantic, não por `isinstance`. Desde 10/12/2026, os componentes também, e `ArtifactReference` é `frozen` | Código; `CLAUDE.md`; [ADR 014](../adr/014-pydantic-pipeline-layer.md), [ADR 017](../adr/017-declared-component-contract.md) |
+| I19 | As saídas de uma etapa têm **fonte única**: `component.output_artifacts`. Todo `Pipeline` válido tem fluxo de dados conferido na criação: cada entrada de etapa é entrada declarada do pipeline ou saída de uma etapa ancestral, e dois produtores nunca gravam no mesmo `location` | [ADR 018](../adr/018-data-flow-validated-on-construction.md) |
+| I20 | Cada execução grava num diretório próprio e novo (`<raiz>/<shop>/<sensor>/<execution_id>`); uma execução nunca sobrescreve outra | [ADR 019](../adr/019-pipeline-definition-and-execution.md) |
+| I21 | Um único `execution_id` identifica a execução na mensagem, no registro, no diretório de saída e no resultado publicado; o worker nunca gera outro, e a mensagem não carrega o evento | [ADR 021](../adr/021-worker-rabbitmq.md) |
+| I22 | Só tenta de novo o que falhou antes do `try_start` devolver `True`; depois disso a execução é marcada como falha e a mensagem vai para a DLQ | [ADR 021](../adr/021-worker-rabbitmq.md) |
+| I23 | Pipelines novos feitos de componentes existentes são **cadastros** (definição declarativa no `PipelineRecord`), não código. A Pipeline API valida a definição inteira e não abre modelos nem importa OpenCV/ONNX. O Worker 2 só monta pipelines a partir da cópia gravada no `ExecutionRecord`, cujo `pipeline_id` é o do evento | [ADR 025](../adr/025-declarative-pipeline-definitions.md) |
 
 ## Dados e detecções
 

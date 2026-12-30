@@ -1,5 +1,16 @@
 """Integrate visual question answering with the artifact workflow."""
 
+from typing import Annotated
+
+from pydantic import (
+    ConfigDict,
+    Field,
+    InstanceOf,
+    StrictStr,
+    TypeAdapter,
+    validate_call,
+)
+
 from mlops_workflows.artifacts.image.image_content import ImageContent
 from mlops_workflows.artifacts.image.image_reference import ImageReference
 from mlops_workflows.artifacts.interface import ArtifactReference
@@ -10,61 +21,60 @@ from mlops_workflows.components.visual_question_answering.visual_question_answer
     VisualQuestionAnswerer,
 )
 
+_PREPARED = TypeAdapter(tuple[InstanceOf[ImageContent], InstanceOf[TextContent]])
+_PROMPT = TypeAdapter(Annotated[StrictStr, Field(pattern=r"\S")])
+_ANSWER = TypeAdapter(StrictStr)
+
 
 class VisualQuestionAnsweringComponent(Component):
-    """Answer a text prompt about an image and save the answer as text."""
+    """Answer a text prompt about an image and save the answer as text.
 
+    Pydantic validates the constructor arguments, the inputs, the prepared
+    data, the prompt (not blank) and the answer (a string).
+    """
+
+    @validate_call(config=ConfigDict(strict=True))
     def __init__(
         self,
-        answerer: VisualQuestionAnswerer,
-        output_reference: TextReference,
+        answerer: InstanceOf[VisualQuestionAnswerer],
+        output_reference: InstanceOf[TextReference],
     ):
         self.answerer = answerer
         self.output_reference = output_reference
+
+    @property
+    def input_types(self) -> tuple[type[ArtifactReference], ...]:
+        """Expect the image, then the prompt."""
+        return (ImageReference, TextReference)
+
+    @property
+    def output_artifacts(self) -> tuple[ArtifactReference, ...]:
+        """Write the answer to the output reference."""
+        return (self.output_reference,)
 
     def prepare(
         self,
         input_artifacts: list[ArtifactReference],
     ) -> tuple[ImageContent, TextContent]:
         """Load the image and prompt artifacts."""
-        if (
-            len(input_artifacts) != 2
-            or not isinstance(input_artifacts[0], ImageReference)
-            or not isinstance(input_artifacts[1], TextReference)
-        ):
-            raise ValueError("Expected an ImageReference and a TextReference.")
+        image_reference, prompt_reference = self.validate_inputs(input_artifacts)
 
-        image_content = input_artifacts[0].materialize()
-        prompt_content = input_artifacts[1].materialize()
-
-        return image_content, prompt_content
+        return image_reference.materialize(), prompt_reference.materialize()
 
     def execute(
         self,
         prepared_data: object,
     ) -> list[ArtifactReference]:
         """Answer the prompt and save the answer as a text artifact."""
-        if not isinstance(prepared_data, tuple) or len(prepared_data) != 2:
-            raise TypeError("Expected an ImageContent and a TextContent.")
-
-        image_content, prompt_content = prepared_data
-
-        if not isinstance(image_content, ImageContent) or not isinstance(
-            prompt_content, TextContent
-        ):
-            raise TypeError("Expected an ImageContent and a TextContent.")
-
-        if not prompt_content.data.strip():
-            raise ValueError("The prompt must not be blank.")
+        image_content, prompt_content = _PREPARED.validate_python(
+            prepared_data, strict=True
+        )
+        prompt = _PROMPT.validate_python(prompt_content.data)
 
         # Pass a copy so the answerer cannot modify the loaded image.
-        answer = self.answerer.answer(
-            image_content.data.copy(),
-            prompt_content.data,
+        answer = _ANSWER.validate_python(
+            self.answerer.answer(image_content.data.copy(), prompt)
         )
-
-        if not isinstance(answer, str):
-            raise TypeError("The answerer must return a string.")
 
         TextContent(data=answer).dematerialize(self.output_reference)
 

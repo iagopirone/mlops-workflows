@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from pydantic import ValidationError
 
 from mlops_workflows.artifacts.detection.detection_reference import DetectionReference
 from mlops_workflows.artifacts.image.image_content import ImageContent
@@ -115,7 +116,7 @@ def test_prepare_rejects_invalid_artifacts(tmp_path, artifacts, output_reference
     ]
 
     for input_artifacts in invalid_inputs:
-        with pytest.raises(ValueError, match="ImageReference and a TextReference"):
+        with pytest.raises(ValidationError):
             component.prepare(input_artifacts)
 
 
@@ -163,7 +164,7 @@ def test_execute_rejects_invalid_prepared_data(output_reference, image):
     ]
 
     for prepared_data in invalid_inputs:
-        with pytest.raises(TypeError):
+        with pytest.raises(ValidationError):
             component.execute(prepared_data)
 
     assert not Path(output_reference.location).exists()
@@ -175,7 +176,7 @@ def test_execute_rejects_blank_prompt(output_reference, image):
     component = VisualQuestionAnsweringComponent(answerer, output_reference)
 
     for prompt in ["", "  \n\t"]:
-        with pytest.raises(ValueError, match="blank"):
+        with pytest.raises(ValidationError, match="pattern"):
             component.execute((ImageContent(data=image), TextContent(data=prompt)))
 
     assert answerer.received_question is None
@@ -189,7 +190,7 @@ def test_execute_rejects_non_text_answer(output_reference, image):
         output_reference,
     )
 
-    with pytest.raises(TypeError, match="must return a string"):
+    with pytest.raises(ValidationError, match="valid string"):
         component.execute((ImageContent(data=image), TextContent(data="Describe.")))
 
     assert not Path(output_reference.location).exists()

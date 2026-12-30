@@ -12,12 +12,17 @@ if TYPE_CHECKING:
 
 
 class ArtifactReference(BaseModel, ABC):
-    """Identify an artifact and define how its content is loaded."""
+    """Identify an artifact and define how its content is loaded.
+
+    References are immutable: pipelines check how steps share them when they
+    are built, and a later assignment could silently undo that check. Build
+    a new reference to point somewhere else.
+    """
 
     model_config = ConfigDict(
         strict=True,
         extra="forbid",
-        validate_assignment=True,
+        frozen=True,
     )
 
     name: str = Field(min_length=1)

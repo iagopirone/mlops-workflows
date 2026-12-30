@@ -1,5 +1,7 @@
 """Turn a model's text response into a detection artifact."""
 
+from pydantic import ConfigDict, InstanceOf, TypeAdapter, validate_call
+
 from mlops_workflows.artifacts.detection.detection_content import DetectionContent
 from mlops_workflows.artifacts.detection.detection_reference import DetectionReference
 from mlops_workflows.artifacts.image.image_content import ImageContent
@@ -12,49 +14,52 @@ from mlops_workflows.components.text_detection_parsing.text_detection_parser imp
     TextDetectionParser,
 )
 
+_PREPARED = TypeAdapter(tuple[InstanceOf[ImageContent], InstanceOf[TextContent]])
+
 
 class TextDetectionParsingComponent(Component):
-    """Parse detections from a text response and save them as JSON."""
+    """Parse detections from a text response and save them as JSON.
 
+    Pydantic validates the constructor arguments, the inputs and the prepared
+    data.
+    """
+
+    @validate_call(config=ConfigDict(strict=True))
     def __init__(
         self,
-        parser: TextDetectionParser,
-        output_reference: DetectionReference,
+        parser: InstanceOf[TextDetectionParser],
+        output_reference: InstanceOf[DetectionReference],
     ):
         self.parser = parser
         self.output_reference = output_reference
+
+    @property
+    def input_types(self) -> tuple[type[ArtifactReference], ...]:
+        """Expect the source image, then the text response."""
+        return (ImageReference, TextReference)
+
+    @property
+    def output_artifacts(self) -> tuple[ArtifactReference, ...]:
+        """Write the parsed detections to the output reference."""
+        return (self.output_reference,)
 
     def prepare(
         self,
         input_artifacts: list[ArtifactReference],
     ) -> tuple[ImageContent, TextContent]:
         """Load the source image and the text response."""
-        if (
-            len(input_artifacts) != 2
-            or not isinstance(input_artifacts[0], ImageReference)
-            or not isinstance(input_artifacts[1], TextReference)
-        ):
-            raise ValueError("Expected an ImageReference and a TextReference.")
+        image_reference, response_reference = self.validate_inputs(input_artifacts)
 
-        image_content = input_artifacts[0].materialize()
-        response_content = input_artifacts[1].materialize()
-
-        return image_content, response_content
+        return image_reference.materialize(), response_reference.materialize()
 
     def execute(
         self,
         prepared_data: object,
     ) -> list[ArtifactReference]:
         """Parse the response and save the detections."""
-        if not isinstance(prepared_data, tuple) or len(prepared_data) != 2:
-            raise TypeError("Expected an ImageContent and a TextContent.")
-
-        image_content, response_content = prepared_data
-
-        if not isinstance(image_content, ImageContent) or not isinstance(
-            response_content, TextContent
-        ):
-            raise TypeError("Expected an ImageContent and a TextContent.")
+        image_content, response_content = _PREPARED.validate_python(
+            prepared_data, strict=True
+        )
 
         height, width = image_content.data.shape[:2]
 

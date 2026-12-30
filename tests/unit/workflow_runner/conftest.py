@@ -23,6 +23,14 @@ class RecordingComponent(Component):
         self.calls = calls
         self.fail_on = fail_on
 
+    @property
+    def input_types(self) -> tuple[type[ArtifactReference], ...]:
+        return ()
+
+    @property
+    def output_artifacts(self) -> tuple[ArtifactReference, ...]:
+        return ()
+
     def prepare(self, input_artifacts: list[ArtifactReference]) -> object:
         self.calls.append(f"{self.name}.prepare")
         if self.fail_on == "prepare":
@@ -75,5 +83,10 @@ def example_pipeline(make_step) -> Pipeline:
 
 @pytest.fixture
 def runner() -> WorkflowRunner:
-    """Return the runner under test."""
-    return WorkflowRunner()
+    """Return a runner with one thread, so the execution order is fixed.
+
+    The order and failure tests check the sequential semantics, which
+    ``max_workers=1`` keeps; the parallel behavior has its own tests in
+    ``test_parallel_execution.py``.
+    """
+    return WorkflowRunner(max_workers=1)
