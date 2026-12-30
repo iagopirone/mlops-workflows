@@ -14,7 +14,7 @@ evidence_basis: [verified, approved]
 
 # Mecanismos transitórios
 
-Tudo o que existe "por enquanto" fica listado aqui. Quando o mecanismo for removido ou consolidado, apague a linha **e** a documentação ligada a ele na mesma mudança, e registre no [log](../log.md).
+Tudo o que existe "por enquanto" fica listado aqui. Quando o mecanismo for removido ou consolidado, apague a linha **e** a documentação ligada a ele na mesma mudança, e registre no [log](../log.md). Para experimentos, o caminho até essa decisão está em [criar um experimento](../playbooks/create-experiment.md) (critério de promoção ainda em proposta).
 
 | Mecanismo | Onde | Por que existe | Critério de saída | Documentação ligada |
 |---|---|---|---|---|

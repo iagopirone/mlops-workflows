@@ -6,3 +6,18 @@ __pycache__/
 .env
 # Generated outputs
 outputs/
+
+# Heavy data never goes into Git: model weights, downloaded binaries,
+# datasets and archives, in any experiment (current or future).
+experiments/*/models/
+experiments/*/bin/
+experiments/*/data/
+experiments/*/inputs/
+*.onnx
+*.gguf
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+*.tar.gz
+*.zip
