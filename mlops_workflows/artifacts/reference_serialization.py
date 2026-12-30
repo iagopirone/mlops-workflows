@@ -7,7 +7,7 @@ through one table, so storing a reference in a JSON file or a database keeps
 its class.
 """
 
-from typing import Literal, Self
+from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, InstanceOf, validate_call
 
@@ -19,15 +19,12 @@ from mlops_workflows.artifacts.detection.detection_reference import (
 )
 from mlops_workflows.artifacts.image.image_reference import ImageReference
 from mlops_workflows.artifacts.interface import ArtifactReference
+from mlops_workflows.artifacts.reference_types import ReferenceType
 from mlops_workflows.artifacts.report.execution_report_reference import (
     ExecutionReportReference,
 )
 from mlops_workflows.artifacts.text.text_reference import TextReference
 from mlops_workflows.artifacts.video.video_reference import VideoReference
-
-ReferenceType = Literal[
-    "image", "video", "detection", "text", "class_count", "execution_report"
-]
 
 _CLASSES: dict[str, type[ArtifactReference]] = {
     "image": ImageReference,

@@ -6,7 +6,7 @@ Documentos vivos: contratos, componentes, artefatos, estado e regras. O código 
 * [Artefato de contagem de classes](artifact-class-count.md) - ClassCount, ClassCountContent e ClassCountReference — esquema, validações de consistência e persistência em JSON da saída do ClassCountingComponent.
 * [Artefatos de detecção](artifact-detection.md) - Esquema de detecções, validação, persistência e contratos de coordenadas.
 * [Relatório de execução e drivers de ponta a ponta](artifact-execution-report.md) - ExecutionReport (artefato tipado), drivers dos pipelines YOLO e MIRAGE, conversor de anotações BCCD e reúso do avaliador para o YOLO.
-* [Definição do pipeline e execuções](execution.md) - Execution e PipelineBuilder em mlops_workflows/execution/ — diretório exclusivo por execução, montagem do Pipeline a partir do Event, validações, limitações e testes.
+* [Definição do pipeline e execuções](execution.md) - Definição declarativa (PipelineRecord), catálogo de componentes (specs e fábricas), build_pipeline e Execution — diretório exclusivo por execução, montagem do Pipeline a partir da definição e do Event, validações, limitações e testes.
 * [Implantação com Docker Compose](deployment.md) - Dockerfile único e docker-compose.yml com MongoDB, RabbitMQ, Pipeline API, Execution API e os dois workers; instalação do Compose, variáveis, volumes, caminhos dentro dos contêineres e o fluxo verificado com o YOLO real.
 * [Evento de entrada (Event)](event.md) - Event em mlops_workflows/event/ — campos, validações Pydantic, tipos de erro, fronteira de responsabilidade e testes.
 * [Florence-2-base-ft — experimento local](florence2.md) - Execução isolada em CPU, formato das saídas, adaptador para DetectionContent, ajustes de compatibilidade e limites observados.

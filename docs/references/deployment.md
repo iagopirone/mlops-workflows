@@ -18,6 +18,8 @@ evidence_basis: [verified]
 
 Decisão no [ADR 024](../adr/024-separate-pipeline-and-execution-apis.md), com a verificação completa na seção "Verificação". Os serviços estão descritos na [API](api.md) e no [worker](worker.md).
 
+> **Verificado em 17/12/2026 ([ADR 025](../adr/025-declarative-pipeline-definitions.md)):** o mesmo Compose, sem mudanças, com pipelines declarativos. Três cadastros (células, células com limiar 0,5 e duas contagens) deram 3 execuções `succeeded`, e as detecções do limiar padrão são idênticas às de 16/12. O banco era novo (`MONGODB_DATABASE=mlops_workflows_declarative_compose`), e o volume foi mantido. As saídas também ficaram com dono root, e a posse foi devolvida com o mesmo `chown`. O corpo do cadastro abaixo mudou de formato.
+>
 > **Verificado em 16/12/2026:** `docker compose config`, build, os seis serviços de pé e o fluxo completo com o YOLO real (`succeeded`, 17 detecções, idênticas às do teste sem Docker).
 
 ## Instalação do Compose (Debian)
@@ -56,7 +58,7 @@ Por isso o `Dockerfile` não instala nenhum pacote `apt`.
 | `pipeline-api` | `python -m api.pipelines` | 8001 | `MONGODB_URL`, `MONGODB_DATABASE`, `API_HOST=0.0.0.0`, `API_PORT=8001` | `mongo` saudável |
 | `execution-api` | `python -m api.executions` | 8002 | `MONGODB_URL`, `MONGODB_DATABASE`, `API_HOST=0.0.0.0`, `API_PORT=8002` | `mongo` saudável |
 | `worker-preparation` | `python -m worker.preparation` | — | `RABBITMQ_URL`, `PIPELINE_API_URL`, `EXECUTION_API_URL` | `rabbitmq` saudável, as duas APIs iniciadas |
-| `worker-execution` | `python -m worker.execution` | — | `RABBITMQ_URL`, `EXECUTION_API_URL`, `DATA_DIR=/data` | `rabbitmq` saudável, `execution-api` iniciada |
+| `worker-execution` | `python -m worker.execution` | — | `RABBITMQ_URL`, `EXECUTION_API_URL`, `DATA_DIR=/data`, `MAX_PARALLEL_STEPS` (padrão 4, [ADR 026](../adr/026-parallel-step-execution.md)) | `rabbitmq` saudável, `execution-api` iniciada |
 
 - As duas APIs usam o mesmo MongoDB e o mesmo banco (`MONGODB_DATABASE`, padrão `mlops_workflows`), cada uma com a sua coleção.
 - O `worker-execution` **não recebe** o endereço da Pipeline API. Verificado nos logs: só chamou `execution-api:8002`.
@@ -81,8 +83,16 @@ docker compose config
 docker compose up -d --build --wait
 curl -X POST http://127.0.0.1:8001/pipelines -H 'content-type: application/json' -d '{
   "pipeline_id": "blood-cells",
-  "config": {"detector": {"model_path": "/models/best.onnx"},
-             "counted_classes": ["RBC", "WBC", "Platelets"]}}'
+  "steps": [
+    {"step_name": "detect",
+     "component": {"type": "yolo_object_detection", "model_path": "/models/best.onnx"},
+     "inputs": ["event.sensor_data"]},
+    {"step_name": "visualize",
+     "component": {"type": "detection_visualization"},
+     "inputs": ["event.sensor_data", "detect.detections"]},
+    {"step_name": "count",
+     "component": {"type": "class_counting", "classes": ["RBC", "WBC", "Platelets"]},
+     "inputs": ["detect.detections"]}]}'
 docker compose run --rm --no-deps worker-execution python -m worker.submit \
     --pipeline-id blood-cells --image /data/in.jpg --shop shop01 --sensor cam01
 docker compose logs worker-preparation        # mostra o execution_id

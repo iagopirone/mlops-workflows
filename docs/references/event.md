@@ -28,7 +28,7 @@ O `Event` é o pedido de processamento: diz **qual pipeline** rodar, **qual dado
 - não seleciona pipeline nem consulta repositório;
 - não executa nada.
 
-Desde 14/12/2026, essas responsabilidades ficam nos workers. O Worker 1 recebe o evento da fila `events` como `SerializedEvent` e consulta o cadastro do pipeline pela API. O Worker 2 monta e executa o pipeline ([worker](worker.md), [ADR 022](../adr/022-two-workers-crud-api.md)). Desde 10/12/2026, o `Event` é consumido por `Execution.start` (diretório da execução) e pelo `PipelineBuilder.build`, que põe o `sensor_data` como entrada do pipeline ([definição e execução](execution.md), [ADR 019](../adr/019-pipeline-definition-and-execution.md)). O `WorkflowRunner.run(pipeline)` continua sem recebê-lo ([WorkflowRunner](workflow-runner.md)).
+Desde 14/12/2026, essas responsabilidades ficam nos workers. O Worker 1 recebe o evento da fila `events` como `SerializedEvent` e consulta o cadastro do pipeline pela API. O Worker 2 monta e executa o pipeline ([worker](worker.md), [ADR 022](../adr/022-two-workers-crud-api.md)). Desde 10/12/2026, o `Event` é consumido por `Execution.start` (diretório da execução) e pelo `build_pipeline` (antes de 17/12/2026, `PipelineBuilder.build`), que põe o `sensor_data` como entrada do pipeline. Desde 17/12/2026, o `ExecutionRecord` recusa um evento cujo `pipeline_id` ou tipo de `sensor_data` não combine com a cópia da definição ([definição e execução](execution.md), [ADR 019](../adr/019-pipeline-definition-and-execution.md)). O `WorkflowRunner.run(pipeline)` continua sem recebê-lo ([WorkflowRunner](workflow-runner.md)).
 
 ## Arquivos
 
@@ -66,7 +66,7 @@ Verificado em 07/12/2026: com o tipo `ArtifactReference` puro, o modo estrito ai
 
 - se o `pipeline_id` existe e está ativo (papel do Worker 1, pela API);
 - se o `sensor_data` aponta para um arquivo existente ou legível (só a materialização descobre);
-- se o tipo de `sensor_data` combina com a entrada do pipeline (conferido depois, na montagem pelo `PipelineBuilder`);
+- se o tipo de `sensor_data` combina com a entrada do pipeline (conferido depois, pelo `ExecutionRecord` contra a cópia da definição, desde 17/12/2026);
 - se `shop_id` e `sensor_id` servem como nome de diretório (conferido só em `Execution.start`);
 - imutabilidade: o `Event` **não** é `frozen` (não fazia parte da tarefa).
 
@@ -88,4 +88,4 @@ Comando e resultados: [testes automatizados](test-suite.md) e [log](../log.md#20
 
 ## Pendências
 
-- Ligar o `Event.sensor_data` às entradas da primeira etapa: **resolvido em 10/12/2026** pelo `PipelineBuilder` ([ADR 019](../adr/019-pipeline-definition-and-execution.md)). O teste de integração `tests/integration/workflow_runner/test_execution_flow.py` cobre `Event` → `Execution` → builder → `WorkflowRunner`; o caminho pelos dois workers e pela API está em `tests/integration/worker/test_two_workers_flow.py` (14/12/2026).
+- Ligar o `Event.sensor_data` às entradas da primeira etapa: **resolvido em 10/12/2026** pelo `PipelineBuilder` ([ADR 019](../adr/019-pipeline-definition-and-execution.md)), substituído pelo `build_pipeline` em 17/12/2026 ([ADR 025](../adr/025-declarative-pipeline-definitions.md)). O teste de integração `tests/integration/workflow_runner/test_execution_flow.py` cobre `Event` → `Execution` → builder → `WorkflowRunner`; o caminho pelos dois workers e pela API está em `tests/integration/worker/test_two_workers_flow.py` (14/12/2026).

@@ -31,6 +31,7 @@ Cada regra tem a origem (ADR, decisão no log ou código). Para mudar uma invari
 | I20 | Cada execução grava num diretório próprio e novo (`<raiz>/<shop>/<sensor>/<execution_id>`); uma execução nunca sobrescreve outra | [ADR 019](../adr/019-pipeline-definition-and-execution.md) |
 | I21 | Um único `execution_id` identifica a execução na mensagem, no registro, no diretório de saída e no resultado publicado; o worker nunca gera outro, e a mensagem não carrega o evento | [ADR 021](../adr/021-worker-rabbitmq.md) |
 | I22 | Só tenta de novo o que falhou antes do `try_start` devolver `True`; depois disso a execução é marcada como falha e a mensagem vai para a DLQ | [ADR 021](../adr/021-worker-rabbitmq.md) |
+| I23 | Pipelines novos feitos de componentes existentes são **cadastros** (definição declarativa no `PipelineRecord`), não código. A Pipeline API valida a definição inteira e não abre modelos nem importa OpenCV/ONNX. O Worker 2 só monta pipelines a partir da cópia gravada no `ExecutionRecord`, cujo `pipeline_id` é o do evento | [ADR 025](../adr/025-declarative-pipeline-definitions.md) |
 
 ## Dados e detecções
 

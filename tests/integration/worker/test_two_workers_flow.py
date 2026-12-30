@@ -6,6 +6,8 @@ the records only through the API (in process, over local repositories);
 the blood-cell pipeline runs for real with a fake detector.
 """
 
+from functools import partial
+
 import numpy as np
 import pytest
 
@@ -14,26 +16,22 @@ pytest.importorskip("httpx")
 from mlops_workflows.artifacts.detection.detection import Detection
 from mlops_workflows.artifacts.image.image_content import ImageContent
 from mlops_workflows.artifacts.image.image_reference import ImageReference
+from mlops_workflows.components.object_detection.object_detection_component import (
+    ObjectDetectionComponent,
+)
 from mlops_workflows.components.object_detection.object_detector import (
     ObjectDetector,
 )
 from mlops_workflows.event.event import Event
 from mlops_workflows.event.serialized_event import SerializedEvent
 from mlops_workflows.execution.execution_message import ExecutionMessage
-from mlops_workflows.pipelines.blood_cells import BloodCellsPipelineBuilder
 from mlops_workflows.repositories.execution_record import ExecutionStatus
-from mlops_workflows.repositories.pipeline_record import PipelineRecord
 from worker.api_client import HttpExecutionRepository, HttpPipelineRepository
 from worker.execution_handler import ExecutionHandler
 from worker.execution_publisher import ExecutionPublisher
 from worker.outcome import Outcome
-from worker.pipeline_factory import create_builder
+from worker.pipeline_factory import FACTORIES, build_pipeline
 from worker.preparation_handler import PreparationHandler
-
-CONFIG = {
-    "detector": {"model_path": "/models/best.onnx"},
-    "counted_classes": ["RBC", "WBC"],
-}
 
 
 class OneCellDetector(ObjectDetector):
@@ -52,25 +50,26 @@ class ListQueue(ExecutionPublisher):
         self.messages.append(message.model_dump_json().encode())
 
 
-def fake_builder(pipeline_id, config):
-    """Build the real pipeline from the copy, with a fake detector."""
-    return create_builder(
-        pipeline_id,
-        config,
-        {
-            "blood-cells": lambda c: BloodCellsPipelineBuilder(
-                OneCellDetector(), c["counted_classes"]
-            )
-        },
-    )
+# Build the real pipeline from the copy, with a fake detector.
+fake_pipeline_factory = partial(
+    build_pipeline,
+    factories={
+        **FACTORIES,
+        "yolo_object_detection": lambda spec, outputs: ObjectDetectionComponent(
+            OneCellDetector(), *outputs
+        ),
+    },
+)
 
 
-def test_an_event_ends_as_a_succeeded_record(local_apis, tmp_path):
+def test_an_event_ends_as_a_succeeded_record(
+    local_apis, tmp_path, make_pipeline_record
+):
     """Event → Worker 1 → queue → Worker 2 → record read from the Execution API.
 
     Worker 1 gets both API clients; Worker 2 only the Execution API's.
     """
-    registration = PipelineRecord(pipeline_id="blood-cells", config=CONFIG)
+    registration = make_pipeline_record()
     response = local_apis.pipeline_client.post(
         "/pipelines",
         content=registration.model_dump_json(),
@@ -92,7 +91,7 @@ def test_an_event_ends_as_a_succeeded_record(local_apis, tmp_path):
     execution = ExecutionHandler(
         HttpExecutionRepository(local_apis.execution_client),
         tmp_path / "outputs",
-        fake_builder,
+        fake_pipeline_factory,
     )
 
     body = SerializedEvent.from_event(event).model_dump_json().encode()
@@ -104,11 +103,11 @@ def test_an_event_ends_as_a_succeeded_record(local_apis, tmp_path):
     execution_id = ExecutionMessage.model_validate_json(message).execution_id
     record = local_apis.execution_client.get(f"/executions/{execution_id}").json()
     assert record["status"] == ExecutionStatus.SUCCEEDED
-    assert record["pipeline_config"] == CONFIG
+    assert record["pipeline"] == registration.model_dump(mode="json")
     assert {output["name"] for output in record["outputs"]} == {
-        "detections",
-        "annotated_image",
-        "class_counts",
+        "detect.detections",
+        "visualize.annotated_image",
+        "count.class_counts",
     }
-    counts = tmp_path / "outputs" / "s1" / "c1" / execution_id / "counts.json"
+    counts = tmp_path / "outputs" / "s1" / "c1" / execution_id / "count.counts.json"
     assert counts.is_file()

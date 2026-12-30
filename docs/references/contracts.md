@@ -143,10 +143,10 @@ class StepExecutionError(RuntimeError):
 - A primeira falha vira `StepExecutionError(step_name)`, com a exceção original em `__cause__`, e nenhuma etapa nova é iniciada.
 - Ao final, confere que **todas** as etapas foram concluídas; senão, `RuntimeError` com as que faltam.
 - Argumento que não é `Pipeline` levanta `pydantic.ValidationError` (`loc` `(1,)`).
-- Não recebe `Event`. O `Event` chega à primeira etapa pelo `PipelineBuilder` (abaixo).
+- Não recebe `Event`. O `Event` chega à primeira etapa pelo `build_pipeline` (abaixo).
 - Substitui o `StepSelector` e o `ComponentExecutor`, removidos. Detalhes em [WorkflowRunner e execução das etapas](workflow-runner.md) e no [ADR 016](../adr/016-step-execution-and-workflow-runner.md).
 
-## `Execution` e `PipelineBuilder` (`mlops_workflows/execution/`)
+## `Execution`, definição declarativa e `build_pipeline` (atualizado em 17/12/2026, [ADR 025](../adr/025-declarative-pipeline-definitions.md))
 
 ```python
 class Execution(BaseModel):  # strict, extra="forbid", frozen
@@ -158,19 +158,31 @@ class Execution(BaseModel):  # strict, extra="forbid", frozen
     def start(cls, event, output_root: Path, execution_id=None) -> Execution: ...
 
 
-class PipelineBuilder(ABC):
-    pipeline_id: str  # abstrato
-    fixed_inputs: tuple[ArtifactReference, ...]  # padrão ()
+class StepDefinition(BaseModel):  # strict, extra="forbid", frozen
+    step_name: str  # ^[A-Za-z0-9][A-Za-z0-9_-]*$
+    component: ComponentSpec  # união discriminada por "type"
+    inputs: tuple[str, ...] = ()  # "event.sensor_data" ou "<step>.<saída>", em ordem
+    depends_on: tuple[str, ...] = ()  # só para impor ordem sem passar dados
 
-    @abstractmethod
-    def create_steps(self, execution: Execution) -> tuple[Step, ...]: ...
 
-    def build(self, execution: Execution) -> Pipeline: ...
+class PipelineRecord(BaseModel):  # strict, extra="forbid", frozen
+    pipeline_id: str
+    steps: tuple[StepDefinition, ...]  # não vazio; ordem livre
+    active: bool = True
+
+
+def build_pipeline(
+    definition: PipelineRecord,
+    execution: Execution,
+    factories: Mapping[str, ComponentFactory] = FACTORIES,
+) -> Pipeline: ...
 ```
 
 - `Execution.start` cria `<output_root>/<shop_id>/<sensor_id>/<execution_id>`. Levanta `FileExistsError` se o diretório já existir e `ValidationError` se algum id não for um nome de diretório simples.
-- `build` recusa um evento de outro pipeline (`ValueError`) e monta o `Pipeline` com `inputs=(event.sensor_data, *fixed_inputs)`.
-- Desde 14/12/2026, o worker de execução cria o builder com `create_builder(pipeline_id, config)` a partir da cópia da configuração gravada na execução. O `PipelineRepository` não devolve mais builders: guarda o cadastro (abaixo). Detalhes em [definição e execução](execution.md), no [ADR 019](../adr/019-pipeline-definition-and-execution.md) e no [ADR 022](../adr/022-two-workers-crud-api.md).
+- O `PipelineRecord` valida, antes de gravar: nomes únicos, número e tipos das entradas, fontes existentes, dependências conhecidas, ausência de ciclos e um tipo só para `event.sensor_data`.
+- Cada spec de componente (`mlops_workflows/pipelines/component_specs.py`) declara a configuração e as portas como `ClassVar`: `inputs` (tipos) e `outputs` (`OutputSlot(name, type, file_name)`). As portas são conferidas por teste contra as dos componentes reais.
+- `build_pipeline` (em `worker/pipeline_factory.py`, só no Worker 2) recusa uma definição de outro pipeline (`ValueError`) e um tipo sem fábrica (`ValueError`). Grava as saídas em `<execution_dir>/<step>.<arquivo>` e monta o `Pipeline` com `inputs=(event.sensor_data,)`.
+- O `PipelineBuilder` e o `create_builder` foram removidos em 17/12/2026. Detalhes em [definição e execuções](execution.md).
 
 ## Gravação, repositórios e workers (11/12/2026; atualizado em 14/12/2026)
 
@@ -191,13 +203,15 @@ class ExecutionRepository(ABC):
     def mark_failed(self, execution_id: str, error: str) -> None: ...  # queued/running
 
 
-class PipelineRepository(ABC):  # cadastro: PipelineRecord(pipeline_id, config, active)
+class PipelineRepository(ABC):  # cadastro: PipelineRecord(pipeline_id, steps, active)
     def create(self, record: PipelineRecord) -> None: ...
     def get(self, pipeline_id: str) -> PipelineRecord: ...
     def list(self) -> tuple[PipelineRecord, ...]: ...
     def update(self, record: PipelineRecord) -> None: ...
 ```
 
+- O `ExecutionRecord` guarda a cópia inteira da definição (`pipeline: PipelineRecord`, desde 17/12/2026) e recusa um `pipeline_id` do evento diferente do da cópia ou um `sensor_data` de tipo diferente do esperado.
+- As tags de `SerializedReference.type` ficam em `mlops_workflows/artifacts/reference_types.py` (`ReferenceType`), sem OpenCV.
 - `SerializedReference` e `SerializedEvent` fazem ida e volta por JSON mantendo a classe da referência ([ADR 020](../adr/020-reference-serialization.md)).
 - Implementações: `JsonFileExecutionRepository` (local), `MongoExecutionRepository` (Execution API) e `MongoPipelineRepository` (Pipeline API), e `HttpExecutionRepository` e `HttpPipelineRepository` (workers, cada um pelo cliente da sua API; [ADR 024](../adr/024-separate-pipeline-and-execution-apis.md)).
 - A fila `events` leva um `SerializedEvent`, e a fila `executions` leva um `ExecutionMessage` (só o `execution_id`). `PreparationHandler.handle(body)` e `ExecutionHandler.handle_message(body)` devolvem `ACK`, `RETRY` ou `DEAD_LETTER` ([ADR 021](../adr/021-worker-rabbitmq.md), [ADR 022](../adr/022-two-workers-crud-api.md), [worker](worker.md), [API](api.md)).

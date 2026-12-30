@@ -43,7 +43,14 @@ def create_execution_app(executions: ExecutionRepository) -> FastAPI:
 
     @app.patch("/executions/{execution_id}")
     def update_execution(execution_id: str, body: RawBody) -> Response:
-        match EXECUTION_UPDATE.validate_json(body):
+        update = EXECUTION_UPDATE.validate_json(body)
+        # Read before writing: a missing record is a 404 and one that no
+        # longer validates (an old format) a 422, with nothing changed.
+        # Mongo updates the status without reading the record, so checking
+        # only the answer would leave an execution running that no worker
+        # can read or finish.
+        executions.get(execution_id)
+        match update:
             case StartExecution():
                 if not executions.try_start(execution_id):
                     raise ConflictError(f"Execution {execution_id} is not queued.")

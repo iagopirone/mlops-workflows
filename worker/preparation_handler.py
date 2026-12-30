@@ -26,13 +26,17 @@ class PreparationHandler:
     """Prepare one event: find its pipeline, store the request, publish it.
 
     1. Read the event (a ``SerializedEvent`` as JSON).
-    2. Find the pipeline registration by ``pipeline_id``; refuse unknown
-       or inactive pipelines.
+    2. Find the pipeline registration by ``pipeline_id``; refuse unknown,
+       inactive or invalid ones (the API answers 422 for a stored
+       registration that no longer validates).
     3. Store a ``queued`` ``ExecutionRecord`` with the event and a copy of
-       the pipeline configuration.
+       the whole pipeline definition. The record refuses a copy whose
+       ``pipeline_id`` differs from the event's or that cannot read the
+       event's artifact type; such an event is dead-lettered.
     4. Publish its ``execution_id`` to the execution queue.
 
-    Nothing has run, so a temporary failure is worth a ``RETRY``. Known
+    Nothing has run, so a temporary failure (API unreachable, server
+    error) is worth a ``RETRY``. Known
     limitation: if storing succeeds and publishing fails, the record is
     marked as failed when possible and the retry creates a new one; if the
     process dies between the two steps, the record stays ``queued``.
@@ -63,6 +67,12 @@ class PreparationHandler:
         except PipelineNotFoundError:
             logger.error("Unknown pipeline %r; dead-lettering", event.pipeline_id)
             return Outcome.DEAD_LETTER
+        except ValueError:
+            # The API answered 422 (a stored registration that is no longer
+            # valid, such as an old format) or sent an invalid record: a new
+            # delivery would get the same answer.
+            logger.exception("Invalid pipeline %r; dead-lettering", event.pipeline_id)
+            return Outcome.DEAD_LETTER
         except Exception:
             logger.exception("Could not read pipeline %r; retrying", event.pipeline_id)
             return Outcome.RETRY
@@ -70,12 +80,19 @@ class PreparationHandler:
             logger.error("Inactive pipeline %r; dead-lettering", event.pipeline_id)
             return Outcome.DEAD_LETTER
 
-        record = ExecutionRecord(
-            execution_id=self.new_id(),
-            event=event,
-            pipeline_config=pipeline.config,
-            created_at=utc_now(),
-        )
+        try:
+            record = ExecutionRecord(
+                execution_id=self.new_id(),
+                event=event,
+                pipeline=pipeline,
+                created_at=utc_now(),
+            )
+        except ValidationError:
+            logger.exception(
+                "Pipeline %r does not match the event; dead-lettering",
+                event.pipeline_id,
+            )
+            return Outcome.DEAD_LETTER
         try:
             self.executions.create(record)
         except ValueError:

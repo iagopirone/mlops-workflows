@@ -43,6 +43,47 @@ sources:
 - **`tests/unit/scripts/`** (18/11/2026): testes do validador `scripts/okf_lint.py`. Um deles (`test_real_docs_bundle_is_valid`) valida o `docs/` real, então **uma documentação quebrada (link, índice ou frontmatter) faz a suíte falhar**.
 - **Regra:** nunca carregar o MIRAGE em testes automatizados. Um teste real futuro deverá ser pulado quando não estiver configurado, como o do ONNX.
 
+## Resultados verificados em 17/12/2026 (pipelines declarativos, ADR 025)
+
+Branch `feature/pipelines-declarativos`, sem commit. Comandos canônicos do ambiente local, com autorização para os modelos e serviços reais.
+
+| Comando | Resultado |
+|---|---|
+| Suíte principal com `DETECTION_MODEL_PATH` e `DETECTION_IMAGE_PATH` | **734 passed, 9 skipped** (antes 657 + 12). Pulados: 5 `real_mongo`, 4 `real_broker` |
+| `-m "real_mongo or real_broker"` com o `mongo:8` e o RabbitMQ 4.4.1 | **9 passed** |
+| Experimentos | 332 passed, 1 skipped (inalterado) |
+| `experiments/e2e/tests` com `E2E_ALLOW_REAL_MODELS=1` e o YOLO real | **107 passed** |
+| Ruff `check --no-fix` e `format --check` (`mlops_workflows tests scripts examples docs api worker` e `experiments`) | OK |
+
+- **Novos:**
+  - `tests/unit/repositories/test_pipeline_record.py`;
+  - `tests/unit/pipelines/test_component_specs.py`;
+  - `tests/unit/components/object_detection/detectors/test_yolo_detector_config.py`;
+  - `tests/unit/pipeline/test_graph.py`;
+  - o teste de importação leve em `tests/unit/api/test_pipeline_app.py`.
+- **Reescritos:**
+  - `tests/unit/worker/test_pipeline_factory.py`;
+  - `tests/unit/api/test_pipeline_app.py`;
+  - `tests/integration/workflow_runner/test_execution_flow.py`, com 5 pipelines cadastrados pela API: só detecção, detecção + contagem, células, duas contagens e dois detectores.
+- **Removidos:** `tests/unit/execution/test_pipeline_builder.py` e `tests/unit/pipelines/test_blood_cells.py`, junto com o código. O teste de equivalência entre `build_pipeline` e o builder antigo passou antes da remoção.
+- **Construtores compartilhados** em `tests/conftest.py`: `pipeline_record(detector=None, **changes)` e `execution_record(**changes)`, com as fixtures `make_pipeline_record` e `make_execution_record`. Os registros são montados por JSON (`model_validate_json`), porque o modo estrito recusa listas onde se esperam tuplas.
+- Os testes existentes de `tests/unit/pipeline/` passaram sem alteração depois da extração para `graph.py`.
+- **Depois da revisão crítica (mesmo dia):** **741 passed, 12 skipped** na suíte canônica, sem modelos nem serviços reais, e Ruff com `api` e `worker` OK. São 10 testes novos:
+  - 3 do limite de etapas em `test_pipeline_record.py`: 20 aceitas, 21 recusadas e a cadeia de 1200 recusada pelo tamanho;
+  - 2 do 422 em `test_pipeline_app.py`: 21 e 1200 etapas, nunca 500;
+  - 5 do Worker 1 em `test_preparation_handler.py`: um 422 e uma resposta inválida vão para o `DEAD_LETTER`, e os erros 500, 502 e 503 ficam em `RETRY`.
+
+  O teste `test_the_execution_api_needs_no_pipeline_settings` foi renomeado para `test_the_execution_api_depends_only_on_the_execution_repository`, com a mesma conferência, e um parâmetro de fixture sem uso foi removido. Os testes com modelos e serviços reais não foram repetidos, porque as mudanças não os afetam.
+- **Auditoria de testes (mesmo dia, aprovada pelo usuário):** **744 passed, 14 skipped** na suíte canônica, Ruff OK, e `real_mongo` **7 passed** com o `mongo:8`.
+  - **Regressão escrita antes da correção:** com o simulador `UnreadableExecutionRepository` (fixture `unreadable_execution_api` em `tests/conftest.py`), que troca o status sem ler o registro, como o Mongo, e só valida na leitura. Os 4 testes falharam antes da correção e passaram depois:
+    - `test_an_unreadable_execution_is_not_changed`, para as 3 transições;
+    - `test_an_unreadable_execution_is_dead_lettered_without_starting`, no Worker 2.
+  - **`real_mongo`:**
+    - `test_an_old_pipeline_document_is_refused_until_replaced_by_put`: 422 no `GET` e na lista, recuperado pelo `PUT`;
+    - `test_an_old_execution_document_is_never_started`: 422 no `PATCH`, e o documento continua `queued`.
+  - **`tests/unit/repositories/test_execution_record.py`:** o `sensor_data` de texto é recusado por uma definição que lê imagem.
+  - **Removido:** o `tests/unit/pipeline/test_example_pipeline.py`. O grafo dele já é cadastrado, construído e executado em `test_execution_flow.py`.
+
 ## Resultados verificados em 16/12/2026 (Pipeline API e Execution API, ADR 024)
 
 Branch `feature/separa-apis`, sem commit. Comandos canônicos do ambiente local.
@@ -331,6 +372,9 @@ A contagem por arquivo está em [status](status.md#resultados-de-testes-por-arqu
 | 18/11/2026 (noite, Qwen3-VL) | 287 | Suíte principal inalterada. Fora da suíte: +26 de `experiments/qwen3vl` |
 | 18/11/2026 (Fase 1 BCCD) | 292 | +5 do relatório (Qwen, avaliação). Fora da suíte: `experiments/mirage` 168 (+84, pareamento ótimo), `experiments/e2e` 105 (+19), `experiments/qwen3vl` 39 |
 | 23/11/2026 | 357 | +48 da contagem de classes: 24 do artefato `class_count`, 22 do `ClassCountingComponent`, 2 de integração. Fora da suíte: 332 (inalterado) |
+| 17/12/2026 (auditoria de testes) | 758 | +7: regressão da execução antiga presa em `running` (3 transições na API e 1 no Worker 2), 2 `real_mongo` (cadastro antigo recuperado pelo `PUT`, execução antiga que nunca sai de `queued`) e 1 do `sensor_data` no `ExecutionRecord`; −2 do `test_example_pipeline.py`, removido; 744 passed + 14 skipped |
+| 17/12/2026 (revisão do ADR 025) | 753 | +10: limite de etapas (3), 422 da API para definições grandes (2), saídas do Worker 1 para 422, resposta inválida e 5xx (5); 741 passed + 12 skipped sem modelos e serviços reais |
+| 17/12/2026 (ADR 025) | 743 | Pipelines declarativos: testes da definição, das specs, do grafo, do `YoloDetectorConfig`, da fábrica genérica e do fluxo com 5 pipelines; saíram os testes do `PipelineBuilder` e do `BloodCellsPipelineBuilder`; 734 passed + 9 skipped com o YOLO real |
 | 16/12/2026 (ADR 024) | 669 | Duas APIs: +1 caso em cada serviço (sem as rotas do outro), +1 da Execution API só com execuções, +3 de flags e variáveis das APIs, +5 das entradas dos workers e +1 do cliente apontado para o serviço errado; 657 passed + 12 skipped |
 | 15/12/2026 (antes do commit) | 657 | +1 dos mapas `PIPELINE_SETTINGS`/`FACTORIES` e +1 do Worker 2 com `class_names` errado; 645 passed + 12 skipped |
 | 15/12/2026 (ADR 023) | 655 | +9 unitários do `YoloDetector` (`class_names` contra os metadados) e +1 `real_model`; 643 passed + 12 skipped |

@@ -28,11 +28,11 @@ sources:
 mlops-workflows/
 ├── CLAUDE.md                          # instruções para agentes (nc)
 ├── mlops_workflows/
-│   ├── pipelines/                     # BloodCellsPipelineBuilder (ADR 021), BloodCellsSettings e registry.py (PIPELINE_SETTINGS, ADR 022)
-│   ├── repositories/                  # ExecutionRecord/Repository, JsonFileExecutionRepository, execution_update.py; PipelineRecord/Repository (14/12/2026, ADR 022; domain.py removido)
+│   ├── pipelines/                     # component_specs.py: specs leves do catálogo de componentes (ADR 025, 17/12/2026); builders e registry.py removidos
+│   ├── repositories/                  # ExecutionRecord/Repository, JsonFileExecutionRepository, execution_update.py; PipelineRecord (definição declarativa, ADR 025)/Repository
 │   ├── event/                         # Event: modelo Pydantic do pedido de processamento (VISRES-303, 07/12/2026, nc)
-│   ├── execution/                     # Execution (diretório por execução) e PipelineBuilder (ADR 019, 10/12/2026, nc)
-│   ├── pipeline/                      # Step (com execute(), ADR 016), Pipeline (Pydantic, validados na criação; PR #12 + ADR 014; fluxo de dados, ADR 018)
+│   ├── execution/                     # Execution (diretório por execução, ADR 019); PipelineBuilder removido em 17/12/2026 (ADR 025)
+│   ├── pipeline/                      # Step (com execute(), ADR 016), Pipeline (Pydantic, validados na criação; PR #12 + ADR 014; fluxo de dados, ADR 018), graph.py (regras de grafo, ADR 025)
 │   ├── workflow_runner/               # WorkflowRunner, StepExecutionError (ADR 016, commit e17aa11); substitui o step_selector/ removido
 │   ├── artifacts/
 │   │   ├── interface.py               # ArtifactReference
@@ -53,7 +53,7 @@ mlops-workflows/
 │       ├── visual_question_answering/ # VisualQuestionAnswerer + component (nc)
 │       ├── text_detection_parsing/    # TextDetectionParser + component (nc)
 │       └── class_counting/            # ClassCountingComponent (nc, 23/11/2026)
-├── worker/                            # dois workers (ADR 022): preparation_handler/preparation (Worker 1: duas APIs), execution_handler/execution (Worker 2: só Execution API), api_client, connection (flags e variáveis), pipeline_factory, rabbitmq, submit
+├── worker/                            # dois workers (ADR 022): preparation_handler/preparation (Worker 1: duas APIs), execution_handler/execution (Worker 2: só Execution API), api_client, connection (flags e variáveis), pipeline_factory (FACTORIES e build_pipeline, ADR 025), rabbitmq, submit
 ├── api/                               # duas APIs FastAPI (ADR 024, 16/12/2026; antes uma só, ADR 022)
 │   ├── common.py                      # corpo bruto, respostas, erros → HTTP, documentos Mongo, flags/variáveis
 │   ├── pipelines/                     # Pipeline API: app.py, mongo.py (coleção pipelines), __main__.py (porta 8001)
@@ -73,7 +73,7 @@ mlops-workflows/
 │   ├── unit/artifacts/{image,video,text,detection,report,class_count}/   # regras das classes (validação, retorno)
 │   ├── unit/components/{object_detection,detection_visualization,visual_question_answering,text_detection_parsing,class_counting}/
 │   ├── unit/event/                    # validações do Event (VISRES-303, 07/12/2026, nc)
-│   ├── unit/execution/                # Execution e PipelineBuilder (ADR 019, 10/12/2026, nc)
+│   ├── unit/execution/                # Execution (ADR 019); os testes do PipelineBuilder saíram em 17/12/2026
 │   ├── unit/pipeline/                 # Step, Pipeline, pipeline de exemplo (PR #12) e Step.execute (test_step_execute.py, e17aa11)
 │   ├── unit/workflow_runner/          # WorkflowRunner, com RecordingComponent local (ADR 016, e17aa11)
 │   ├── integration/workflow_runner/   # fluxos pelo runner com componentes reais: detecção (FakeDetector no conftest.py), texto (FakeAnswerer), passagem de artefatos, falhas e reexecuções, YOLO real (real_model) (e17aa11; ampliado em cd7ef1e)

@@ -9,13 +9,15 @@ The report builders return valid objects by default. Each test passes only the
 fields it changes, so the intent of the test stays visible at the call site.
 """
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
 from mlops_workflows.artifacts.detection.detection import Detection
+from mlops_workflows.artifacts.image.image_reference import ImageReference
 from mlops_workflows.artifacts.report.execution_report import (
     ArtifactRecord,
     Evaluation,
@@ -24,6 +26,13 @@ from mlops_workflows.artifacts.report.execution_report import (
     ModelIdentity,
     PipelineRun,
 )
+from mlops_workflows.event.event import Event
+from mlops_workflows.event.serialized_event import SerializedEvent
+from mlops_workflows.repositories.execution_record import (
+    ExecutionRecord,
+    ExecutionStatus,
+)
+from mlops_workflows.repositories.execution_repository import ExecutionRepository
 from mlops_workflows.repositories.json_file_execution_repository import (
     JsonFileExecutionRepository,
 )
@@ -192,6 +201,77 @@ def detections() -> list[Detection]:
     ]
 
 
+BLOOD_CELL_CLASSES = ["RBC", "WBC", "Platelets"]
+
+
+def blood_cells_steps(model_path: str = "/models/best.onnx") -> list[dict]:
+    """Return the declarative steps detect -> (visualize, count), as JSON data."""
+    return [
+        {
+            "step_name": "detect",
+            "component": {
+                "type": "yolo_object_detection",
+                "model_path": model_path,
+                "class_names": BLOOD_CELL_CLASSES,
+            },
+            "inputs": ["event.sensor_data"],
+        },
+        {
+            "step_name": "visualize",
+            "component": {"type": "detection_visualization"},
+            "inputs": ["event.sensor_data", "detect.detections"],
+        },
+        {
+            "step_name": "count",
+            "component": {"type": "class_counting", "classes": BLOOD_CELL_CLASSES},
+            "inputs": ["detect.detections"],
+        },
+    ]
+
+
+def pipeline_record(detector: dict | None = None, **changes) -> PipelineRecord:
+    """Build the blood-cell registration from JSON, as the API receives it.
+
+    ``detector`` updates the settings of the ``detect`` step; the other
+    keyword arguments replace top-level fields (``pipeline_id``, ``steps``
+    as JSON data, ``active``).
+    """
+    steps = blood_cells_steps()
+    steps[0]["component"].update(detector or {})
+    values = {"pipeline_id": "blood-cells", "steps": steps, **changes}
+    return PipelineRecord.model_validate_json(json.dumps(values))
+
+
+@pytest.fixture
+def make_pipeline_record() -> Callable[..., PipelineRecord]:
+    """Build a valid blood-cell registration, overriding the given fields."""
+    return pipeline_record
+
+
+def execution_record(**changes) -> ExecutionRecord:
+    """Build a queued blood-cell execution with a copy of its registration."""
+    event = Event(
+        pipeline_id="blood-cells",
+        sensor_data=ImageReference(name="image", location="/data/in.png"),
+        shop_id="shop01",
+        sensor_id="cam01",
+    )
+    values = {
+        "execution_id": "exec01",
+        "event": SerializedEvent.from_event(event),
+        "pipeline": pipeline_record(),
+        "created_at": datetime(2026, 12, 14, 9, 0, tzinfo=UTC),
+        **changes,
+    }
+    return ExecutionRecord(**values)
+
+
+@pytest.fixture
+def make_execution_record() -> Callable[..., ExecutionRecord]:
+    """Build a valid queued execution record, overriding the given fields."""
+    return execution_record
+
+
 class InMemoryPipelineRepository(PipelineRepository):
     """Keep pipeline registrations in a dictionary (test stand-in for Mongo)."""
 
@@ -215,6 +295,60 @@ class InMemoryPipelineRepository(PipelineRepository):
     def update(self, record: PipelineRecord) -> None:
         self.get(record.pipeline_id)
         self.records[record.pipeline_id] = record
+
+
+class UnreadableExecutionRepository(ExecutionRepository):
+    """Hold one queued execution stored in a format that no longer validates.
+
+    Like ``MongoExecutionRepository``, the transitions update the stored
+    status without reading the record, and only ``get`` validates it. The
+    calls are kept, so a test can tell whether anything was written.
+    """
+
+    def __init__(self):
+        self.status = ExecutionStatus.QUEUED
+        self.calls: list[str] = []
+
+    def create(self, record: ExecutionRecord) -> None:
+        raise FileExistsError(record.execution_id)
+
+    def get(self, execution_id: str) -> ExecutionRecord:
+        self.calls.append("get")
+        # A document of the format before ADR 025 (``pipeline_config``).
+        return ExecutionRecord.model_validate({"pipeline_config": {}})
+
+    def try_start(self, execution_id: str) -> bool:
+        self.calls.append("try_start")
+        if self.status is not ExecutionStatus.QUEUED:
+            return False
+        self.status = ExecutionStatus.RUNNING
+        return True
+
+    def mark_succeeded(self, execution_id: str, outputs) -> None:
+        self.calls.append("mark_succeeded")
+        self.status = ExecutionStatus.SUCCEEDED
+
+    def mark_failed(self, execution_id: str, error: str) -> None:
+        self.calls.append("mark_failed")
+        self.status = ExecutionStatus.FAILED
+
+
+@pytest.fixture
+def unreadable_execution_api() -> tuple[UnreadableExecutionRepository, object]:
+    """Serve the Execution API over an ``UnreadableExecutionRepository``.
+
+    Return the repository and the HTTP client of the API.
+    """
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from api.executions.app import create_execution_app
+
+    repository = UnreadableExecutionRepository()
+    client = TestClient(
+        create_execution_app(repository), base_url="http://execution-api"
+    )
+    return repository, client
 
 
 @dataclass
