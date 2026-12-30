@@ -21,8 +21,16 @@ from mlops_workflows.repositories.execution_repository import (
 from mlops_workflows.repositories.json_file_execution_repository import (
     JsonFileExecutionRepository,
 )
+from mlops_workflows.repositories.pipeline_record import PipelineRecord
 
 CREATED = datetime(2026, 12, 11, 9, 0, tzinfo=UTC)
+
+
+PIPELINE = PipelineRecord.model_validate_json(
+    '{"pipeline_id": "blood-cells", "steps": [{"step_name": "detect", '
+    '"component": {"type": "yolo_object_detection", '
+    '"model_path": "/models/best.onnx"}, "inputs": ["event.sensor_data"]}]}'
+)
 
 
 def make_record(execution_id: str = "exec01") -> ExecutionRecord:
@@ -35,7 +43,7 @@ def make_record(execution_id: str = "exec01") -> ExecutionRecord:
     return ExecutionRecord(
         execution_id=execution_id,
         event=SerializedEvent.from_event(event),
-        pipeline_config={"detector": {"model_path": "/models/best.onnx"}},
+        pipeline=PIPELINE,
         created_at=CREATED,
     )
 
@@ -128,28 +136,46 @@ def test_mark_failed_keeps_the_error(repository):
     assert record.error == "RuntimeError: boom"
 
 
-def test_finishing_requires_a_running_execution(repository):
+def test_success_requires_a_running_execution(repository):
     """Refuse to finish an execution that never started."""
     repository.create(make_record())
 
     with pytest.raises(ValueError, match="not running"):
-        repository.mark_failed("exec01", "boom")
+        repository.mark_succeeded("exec01", ())
 
 
-def test_the_pipeline_config_copy_is_kept(repository):
-    """Keep the configuration copied when the execution was requested."""
+def test_a_queued_execution_can_fail(repository):
+    """Let the preparation worker fail a request it could not publish."""
+    repository.create(make_record())
+
+    repository.mark_failed("exec01", "not published")
+
+    assert repository.get("exec01").status is ExecutionStatus.FAILED
+
+
+def test_a_finished_execution_cannot_fail(repository):
+    """Never rewrite the end of an execution."""
+    repository.create(make_record())
+    repository.mark_failed("exec01", "boom")
+
+    with pytest.raises(ValueError, match="not queued or running"):
+        repository.mark_failed("exec01", "again")
+
+
+def test_the_pipeline_definition_copy_is_kept(repository):
+    """Keep the definition copied when the execution was requested."""
     repository.create(make_record())
     repository.try_start("exec01")
     repository.mark_failed("exec01", "boom")
 
-    assert repository.get("exec01").pipeline_config == {
-        "detector": {"model_path": "/models/best.onnx"}
-    }
+    assert repository.get("exec01").pipeline == PIPELINE
 
 
 def test_record_requires_a_time_zone():
     """Refuse naive timestamps, which are ambiguous once stored."""
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError) as caught:
         make_record().model_validate(
             {**make_record().model_dump(), "created_at": datetime(2026, 12, 11)}
         )
+
+    assert [error["loc"] for error in caught.value.errors()] == [("created_at",)]

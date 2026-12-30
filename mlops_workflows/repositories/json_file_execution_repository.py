@@ -78,7 +78,7 @@ class JsonFileExecutionRepository(ExecutionRepository):
         outputs: tuple[InstanceOf[ArtifactReference], ...],
     ) -> None:
         """Record the end of a running execution and its outputs."""
-        record = self._running(execution_id)
+        record = self._in_status(execution_id, (ExecutionStatus.RUNNING,))
         self._replace(
             record.model_copy(
                 update={
@@ -93,8 +93,10 @@ class JsonFileExecutionRepository(ExecutionRepository):
 
     @validate_call(config=ConfigDict(strict=True))
     def mark_failed(self, execution_id: str, error: str) -> None:
-        """Record that a running execution failed, with the error message."""
-        record = self._running(execution_id)
+        """Record that a queued or running execution failed, with the error."""
+        record = self._in_status(
+            execution_id, (ExecutionStatus.QUEUED, ExecutionStatus.RUNNING)
+        )
         self._replace(
             record.model_copy(
                 update={
@@ -105,12 +107,15 @@ class JsonFileExecutionRepository(ExecutionRepository):
             )
         )
 
-    def _running(self, execution_id: str) -> ExecutionRecord:
-        """Return the record, refusing executions that are not running."""
+    def _in_status(
+        self, execution_id: str, allowed: tuple[ExecutionStatus, ...]
+    ) -> ExecutionRecord:
+        """Return the record, refusing executions in another status."""
         record = self.get(execution_id)
-        if record.status is not ExecutionStatus.RUNNING:
+        if record.status not in allowed:
+            expected = " or ".join(allowed)
             raise ValueError(
-                f"Execution {execution_id} is {record.status}, not running."
+                f"Execution {execution_id} is {record.status}, not {expected}."
             )
         return record
 

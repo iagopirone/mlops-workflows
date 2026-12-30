@@ -86,6 +86,7 @@ def test_detector_accepts_custom_class_names(tmp_path, monkeypatch):
                 shape=[1, 3, 640, 640],
             )
         ],
+        get_modelmeta=lambda: SimpleNamespace(custom_metadata_map={}),
     )
 
     monkeypatch.setattr(
@@ -103,6 +104,75 @@ def test_detector_accepts_custom_class_names(tmp_path, monkeypatch):
     assert detector.class_names == ("car", "bus", "truck")
 
 
+@pytest.fixture
+def load_detector(tmp_path, monkeypatch):
+    """Load a detector over a simulated session with the given metadata."""
+    model_path = tmp_path / "model.onnx"
+    model_path.write_bytes(b"fake model")
+
+    def load(metadata, class_names=None):
+        session = SimpleNamespace(
+            get_inputs=lambda: [SimpleNamespace(name="images", shape=[1, 3, 640, 640])],
+            get_modelmeta=lambda: SimpleNamespace(custom_metadata_map=metadata),
+        )
+        monkeypatch.setattr(
+            "mlops_workflows.components.object_detection.detectors.yolo_detector.ort.InferenceSession",
+            lambda *args, **kwargs: session,
+        )
+        return YoloDetector(
+            YoloDetectorConfig(model_path=str(model_path), class_names=class_names)
+        )
+
+    return load
+
+
+BCCD_METADATA = {"names": "{0: 'RBC', 1: 'WBC', 2: 'Platelets'}"}
+
+
+def test_detector_accepts_class_names_matching_metadata(load_detector):
+    """Accept configured class names equal to the metadata, in the same order."""
+    detector = load_detector(BCCD_METADATA, ["RBC", "WBC", "Platelets"])
+
+    assert detector.class_names == ("RBC", "WBC", "Platelets")
+
+
+@pytest.mark.parametrize(
+    "class_names",
+    [
+        ["Platelets", "RBC", "WBC"],  # same names, another order
+        ["RBC", "WBC", "Platelet"],  # a different name
+        ["RBC", "WBC"],  # a missing class
+        ["RBC", "WBC", "Platelets", "Other"],  # an extra class
+    ],
+)
+def test_detector_rejects_class_names_differing_from_metadata(
+    load_detector, class_names
+):
+    """Reject configured class names that would relabel the detections."""
+    with pytest.raises(ValueError, match="do not match the model metadata"):
+        load_detector(BCCD_METADATA, class_names)
+
+
+def test_detector_accepts_class_names_without_metadata(load_detector):
+    """Use the configured class names when the model has no names entry."""
+    detector = load_detector({}, ["RBC", "WBC", "Platelets"])
+
+    assert detector.class_names == ("RBC", "WBC", "Platelets")
+
+
+@pytest.mark.parametrize("class_names", [None, ["RBC"]])
+def test_detector_rejects_unreadable_metadata(load_detector, class_names):
+    """Reject a malformed names entry, with or without configured names."""
+    with pytest.raises(ValueError, match="Invalid class names metadata"):
+        load_detector({"names": "not a literal ("}, class_names)
+
+
+def test_detector_requires_names_without_metadata(load_detector):
+    """Require class names when neither the metadata nor the config has them."""
+    with pytest.raises(ValueError, match="does not contain class names"):
+        load_detector({})
+
+
 def test_preprocess_uses_model_input_dimensions(tmp_path, monkeypatch):
     """Ensure preprocessing uses the dimensions required by the model."""
     model_path = tmp_path / "model.onnx"
@@ -115,6 +185,7 @@ def test_preprocess_uses_model_input_dimensions(tmp_path, monkeypatch):
                 shape=[1, 3, 320, 512],
             )
         ],
+        get_modelmeta=lambda: SimpleNamespace(custom_metadata_map={}),
     )
 
     monkeypatch.setattr(
@@ -215,6 +286,7 @@ def yolo_with_mock_session(tmp_path, monkeypatch):
     session.get_inputs.return_value = [
         SimpleNamespace(name="images", shape=[1, 3, 640, 640])
     ]
+    session.get_modelmeta.return_value = SimpleNamespace(custom_metadata_map={})
 
     monkeypatch.setattr(
         "mlops_workflows.components.object_detection.detectors.yolo_detector.ort.InferenceSession",

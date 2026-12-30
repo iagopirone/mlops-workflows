@@ -13,10 +13,11 @@ class ExecutionNotFoundError(LookupError):
 class ExecutionRepository(ABC):
     """Store and update execution records.
 
-    The worker and the API depend on this interface only, never on a
-    database. ``try_start`` is the single point that decides which delivery
-    of a message runs an execution: it must change ``queued`` to ``running``
-    in one step and return ``True`` to one caller only.
+    The API stores records through this interface; the workers use it too,
+    through an HTTP implementation that calls the API. ``try_start`` is the
+    single point that decides which delivery of a message runs an execution:
+    it must change ``queued`` to ``running`` in one step and return ``True``
+    to one caller only.
     """
 
     @abstractmethod
@@ -43,10 +44,17 @@ class ExecutionRepository(ABC):
     def mark_succeeded(
         self, execution_id: str, outputs: tuple[ArtifactReference, ...]
     ) -> None:
-        """Record the end of a running execution and its outputs."""
+        """Record the end of a running execution and its outputs.
+
+        Raises ``ValueError`` when the execution is not running.
+        """
         raise NotImplementedError
 
     @abstractmethod
     def mark_failed(self, execution_id: str, error: str) -> None:
-        """Record that a running execution failed, with the error message."""
+        """Record that a queued or running execution failed, with the error.
+
+        A queued execution fails when its request could not be published
+        to the execution queue. Raises ``ValueError`` for any other status.
+        """
         raise NotImplementedError

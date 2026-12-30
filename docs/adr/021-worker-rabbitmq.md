@@ -74,3 +74,24 @@ RabbitMQ **4.4.1** em Docker (`rabbitmq:4-management`), na máquina do usuário.
 - o dead-letter pelo exchange padrão funciona.
 
 Uma sondagem à parte, com filas temporárias, confirmou que **`basic_nack(requeue=True)` não conta para o limite**: a mensagem foi entregue 12 vezes, até o teto do script, sem ir para a DLQ. Isso confirma a escolha do `basic_reject`.
+
+## Atualização de 14/12/2026: dois workers (ADR 022)
+
+Continuam valendo:
+
+- a mensagem só com o `execution_id`;
+- o `try_start` como fronteira;
+- a tabela de `Outcome`, sem as linhas da publicação do resultado;
+- as filas quorum com `x-delivery-limit` e DLQ;
+- a thread por mensagem.
+
+O que mudou:
+
+- **Fila `execution-results` e `ResultPublisher` removidos:** o resultado fica no registro (`GET /executions/{id}`).
+- **`worker/submit.py`** agora publica um evento na fila `events`. Quem grava o registro e publica o id é o Worker 1 (preparação).
+- **Catálogo local removido** (`worker/pipeline_catalog.py`, `InMemoryPipelineRepository`): o worker de execução cria o builder a partir da cópia `pipeline_config` do registro (`worker/pipeline_factory.py`).
+- **Registros pela API:** o `HttpExecutionRepository` implementa o `ExecutionRepository`. O `JsonFileExecutionRepository` continua nos testes e como implementação local.
+- **`mark_failed` aceita `queued`**, para o Worker 1 marcar um pedido não publicado.
+- **Entradas:** `python -m worker` virou `python -m worker.execution`; o consumidor recebe `handle(body) -> Outcome` e serve aos dois workers.
+
+Veja o [ADR 022](022-two-workers-crud-api.md).
