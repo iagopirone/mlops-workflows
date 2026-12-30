@@ -28,6 +28,13 @@ sources:
 
 Página para apresentar ao time o que foi construído até 02/12/2026, como as camadas se ligam e o que falta para a orquestração completa. Os detalhes de cada camada ficam nas páginas de referência; os diagramas anteriores continuam válidos para o seu recorte (veja [relação com os outros diagramas](#relação-com-os-outros-diagramas)).
 
+> **Atualização de 14/12/2026 ([ADR 022](../adr/022-two-workers-crud-api.md)).** Esta página é o retrato de 02/12/2026. A camada "o que falta" (`PipelineSelector`, implementação do `PipelineRepository`) foi **superada**:
+>
+> - o `PipelineSelector` saiu em 11/12/2026;
+> - hoje há dois workers, duas filas, uma API só de CRUD e o MongoDB, onde o `PipelineRepository` guarda o cadastro dos pipelines.
+>
+> A arquitetura atual está em [dois workers, duas filas e API](two-workers-architecture.md). O restante desta página não foi redesenhado.
+
 > **Atualização de 04/12/2026 ([ADR 016](../adr/016-step-execution-and-workflow-runner.md)).** A camada de orquestração mudou:
 > - o `StepSelector` e o `ComponentExecutor` foram **removidos**;
 > - o `Step` ganhou `execute()`, que chama `prepare()` e `execute()` do componente e confere as saídas;
@@ -152,7 +159,7 @@ flowchart LR
 
 - **Verificado em 02/12/2026** com o modelo YOLO real (`best.onnx`) e a imagem `BloodImage_00236.jpg` do BCCD: **17 detecções** (15 RBC, 1 WBC, 1 plaqueta), `detections.json`, `class_counts.json` e `annotated.png` gravados em disco. A imagem anotada foi conferida visualmente. A saída ficou fora do repositório.
 - **Cada componente foi chamado à mão**, com `prepare()` e `execute()` em sequência, e as referências foram passadas de um componente para o outro pelo script. **Esse encadeamento ainda não é executado automaticamente pelo `WorkflowRunner`.** Atualização de 04/12/2026: o runner já executa esse grafo, com componentes reais e o `FakeDetector`, em `tests/integration/workflow_runner/test_detection_flow.py`, e produz os mesmos arquivos do encadeamento manual. A demonstração com o YOLO real continua manual.
-- O mesmo grafo (detectar → visualizar e contar) está declarado como `Pipeline` em `tests/unit/pipeline/test_example_pipeline.py`, mas lá ele **só é construído e validado**; nenhum componente é executado.
+- O mesmo grafo (detectar → visualizar e contar) está cadastrado como definição declarativa (`blood-cells`) em `tests/integration/workflow_runner/test_execution_flow.py`, construído pelo `build_pipeline` e executado com o `FakeDetector`. O `test_example_pipeline.py`, que só o montava e validava, foi removido em 17/12/2026.
 - **Onde roda:** a visualização (PR #7) e a contagem (PR #8) ainda não estão na `rc`. A demonstração precisa de uma branch que contenha a pilha de PRs, como `feature/contagem-classes` ou as que estão acima dela (por exemplo `feature/selecao-etapas`).
 - `examples/demo_detection.py` desenha as caixas por conta própria e **não** usa o `DetectionVisualizationComponent`. Por isso a visualização da demonstração é feita pelo trecho Python abaixo.
 
@@ -407,13 +414,13 @@ Tudo abaixo é **proposta**; nada foi implementado. As tarefas do Jira são as s
 |---|---|---|
 | Revisar e mesclar a pilha de PRs | Levar à `rc` os componentes que faltam e a `feature/workflow-runner` | PRs #6–#8; PR da `feature/workflow-runner` |
 | Uso do `Event` | Ligar o pedido (`sensor_data`) às entradas da primeira etapa. Atualização de 07/12/2026: a VISRES-303 só organizou e validou o `Event` ([evento de entrada](../references/event.md)); esta ligação continua sem tarefa | — |
-| Implementação de `PipelineRepository` | Fornecer o `Pipeline` pelo `pipeline_id` | VISRES-306 |
+| Implementação de `PipelineRepository` | Fornecer a definição (`PipelineBuilder`, desde 10/12/2026) pelo `pipeline_id`. Atualização de 17/12/2026: implementado no MongoDB pela Pipeline API, e a definição passou a ser declarativa ([ADR 025](../adr/025-declarative-pipeline-definitions.md)) | VISRES-306 |
 | Dono das saídas de cada execução | Decidir quem guarda as saídas por execução: componente, `Step` ou runner | VISRES-304 |
 | `PipelineSelector` | Receber o `Event`, buscar o pipeline e iniciar o runner | VISRES-310 |
 
 ## Decisões pendentes para o time
 
-Registradas em [riscos e decisões em aberto](../references/risks-and-open-questions.md#perguntas-pendentes). Nenhuma foi decidida e não há ADR para elas.
+Registradas em [riscos e decisões em aberto](../references/risks-and-open-questions.md#perguntas-pendentes). **Atualização de 10/12/2026:** as decisões 1–3 foram tomadas e implementadas na `feature/definicao-execucao` ([ADR 018](../adr/018-data-flow-validated-on-construction.md) e [ADR 019](../adr/019-pipeline-definition-and-execution.md)): o componente é a fonte única das saídas, o `Pipeline` confere o fluxo de dados na criação, e o `PipelineBuilder` monta um `Pipeline` por execução, com o `sensor_data` como entrada e um diretório exclusivo. A decisão 4 continua aberta.
 
 1. **Quem define o destino das saídas.** O componente recebe `output_reference` no construtor, e o `Step` também declara `output_artifacts`. Desde 04/12/2026, `Step.execute()` confere se os dois coincidem, mas só depois da escrita e só entre instâncias diferentes ([ADR 016](../adr/016-step-execution-and-workflow-runner.md)); a fonte dupla continua.
 2. **Como os artefatos passam de uma etapa para a outra.** Só funciona porque as etapas compartilham as mesmas instâncias de referência; o `Pipeline` não confere se as entradas de uma etapa são saídas de outra.
@@ -430,6 +437,7 @@ Os ADRs são documentos temporais e não foram reescritos; as divergências fica
 - **`rc` ainda tem o modelo antigo:** o `domain.py` da `rc` define `Step` e `Pipeline` como dataclasses com `depends_on: list[Step]` e mantém um esqueleto de `StepSelector`. A versão nova só existe nos PRs #12 e #13. (Superado: os dois PRs foram mesclados, conferido em 04/12/2026.)
 - **`ObjectDetectionComponent.prepare` devolve `np.ndarray`**, e não um `ImageContent`, contra a convenção do [ADR 002](../adr/002-prepare-returns-artifact-contents.md). Já registrado como mecanismo transitório.
 - **Validação manual nos componentes:** eles ainda conferem tipos com `isinstance`/`TypeError`, contra a regra do Pydantic do `CLAUDE.md`. Já registrado como pendência.
+- **Atualização de 10/12/2026:** as duas divergências acima foram resolvidas pelo [ADR 017](../adr/017-declared-component-contract.md): o `prepare` devolve `ImageContent` e os componentes validam com Pydantic.
 - **`PipelineSelector.execute`:** a docstring diz "find a pipeline, run its workflow, and return the pipeline", acumulando busca e disparo da execução numa só operação, como no ADR 001. Vale rever junto com a VISRES-310.
 
 ## Relação com os outros diagramas

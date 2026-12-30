@@ -91,3 +91,10 @@ Aprovada pelo usuário em 04/12/2026:
 - **Fora do escopo, não resolvido:** execução distribuída e concorrente (pergunta pendente 4). A comparação por identidade do ADR 013 deixa de existir, mas a forma de reconstruir o andamento a partir de mensagens continua em aberto. O `Event` e o `PipelineSelector` também.
 - **Erros de etapa embrulhados:** quem chama o runner recebe `StepExecutionError`; a causa original fica em `__cause__`. `Step.execute()` chamado diretamente propaga a exceção original.
 - **Detalhes:** [WorkflowRunner e execução das etapas](../references/workflow-runner.md), [contratos](../references/contracts.md), [pipeline e etapas](../references/pipeline.md) e [arquitetura atual do pipeline](../diagrams/pipeline-architecture.md).
+
+## Atualização de 10/12/2026 (ADRs 017, 018 e 019)
+
+- **Item 2:** as assinaturas de `prepare` e `execute` continuam iguais, mas a interface `Component` ganhou `input_types`, `output_artifacts` e `validate_inputs` ([ADR 017](017-declared-component-contract.md)).
+- **Item 3:** a conferência compara o retorno com `component.output_artifacts`, a fonte única. O `Step` não tem mais o campo próprio ([ADR 018](018-data-flow-validated-on-construction.md)).
+- **Limitações resolvidas:** referências compartilhadas mutáveis e passagem de artefatos sem conferência ([ADR 018](018-data-flow-validated-on-construction.md)); caminhos fixos entre execuções ([ADR 019](019-pipeline-definition-and-execution.md)).
+- **Limitações que continuam:** a conferência depois da escrita e a falta de *rollback*.

@@ -47,11 +47,11 @@ def main() -> None:
         output_reference=detection_reference,
     )
 
-    image = component.prepare([image_reference])
-    component.execute(image)
+    image_content = component.prepare([image_reference])
+    component.execute(image_content)
 
     detections = detection_reference.materialize().data
-    annotated = image.copy()
+    annotated = image_content.data.copy()
 
     colors = [
         (0, 0, 255),

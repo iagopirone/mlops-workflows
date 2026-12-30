@@ -2,6 +2,398 @@
 
 Entradas da mais recente para a mais antiga. Datas absolutas. Formato e regras em [diretrizes OKF](references/okf-guidelines.md#log).
 
+## 2026-12-23
+
+**Execução paralela das etapas independentes ([ADR 026](adr/026-parallel-step-execution.md))**
+
+- **Pedido do usuário:** uma solução genérica, para qualquer número de componentes, que execute em paralelo as etapas independentes (no caso atual, a visualização e a contagem, que dependem só da detecção). Autorizou implementar, commitar, fazer push e abrir o PR sem aprovações intermediárias.
+- **Branch:** `feature/execucao-paralela`, criada a partir da `feature/pipelines-declarativos` (`2cd2dc7`), com autorização.
+- **Código:**
+  - `mlops_workflows/workflow_runner/workflow_runner.py`: `max_workers` (padrão 4), `ThreadPoolExecutor`, envio só até o número de threads livres, `wait(FIRST_COMPLETED)`, andamento só na thread coordenadora, falha que deixa terminar as etapas em execução;
+  - `worker/execution.py`: `--max-parallel-steps` (`MAX_PARALLEL_STEPS`); `docker-compose.yml` repassa a variável.
+- **Problema encontrado e resolvido:** a primeira versão enviava todas as etapas prontas ao pool. O teste existente `test_failure_stops_independent_siblings_not_yet_started` falhou: com 1 thread, a etapa irmã que estava na fila do pool começava antes de o runner conseguir cancelá-la. O runner passou a enviar só o que cabe nas threads livres, e o caso virou um teste de regressão com 2 threads.
+- **Testes:**
+  - novo: `tests/unit/workflow_runner/test_parallel_execution.py` (17), com `Barrier` e `Event` em vez de `sleep`;
+  - alterados: a fixture `runner` dos testes unitários e `test_failure_in_one_branch_stops_the_sibling` passaram a usar `max_workers=1`, a semântica sequencial que eles verificam; `test_entry_points.py` ganhou 7 testes da flag.
+- **Revisão adversarial** (subagente independente, só com o diff e os requisitos): 5 achados reproduzidos, todos corrigidos com a autorização prévia do usuário ([tabela no ADR 026](adr/026-parallel-step-execution.md#revisão-adversarial-23122026)):
+  - **alta:** com `max_workers=1`, a ordem divergia do runner sequencial (`[a, d(a), b]` rodava `a, d, b`). Primeiro, 3 testes de regressão, que falharam; depois, a rodada passou a ser guardada em `pending`. O script do revisor confirma as mesmas saídas do runner antigo;
+  - **média:** corrida em dois testes de falha, corrigida com a fixture `failure_recorded`;
+  - **baixa:** ordem fixa num teste de integração com o runner padrão; `SystemExit` embrulhada; `MAX_PARALLEL_STEPS=0` só falhava depois das conexões.
+- **Resultados finais:**
+  - suíte canônica: **771 passed, 14 skipped**;
+  - `real_model` (YOLO real, `best.onnx`): **3 passed**;
+  - testes do runner repetidos 30 vezes depois das correções: 30 sem falha;
+  - medição com o YOLO real: sem ganho no pipeline atual; 1,44× com duas detecções independentes ([ADR 026](adr/026-parallel-step-execution.md#verificação-23122026)).
+- **Documentação:** ADR 026 e índice, `workflow-runner.md`, `worker.md`, `deployment.md`, `risks-and-open-questions.md`, `provenance.md`, status e handoff.
+
+## 2026-12-17
+
+**Auditoria da cobertura de testes e correções aprovadas, commitadas no PR #23**
+
+- **Pedido do usuário:** uma auditoria da cobertura de testes de todo o projeto, só de análise. Depois, aprovou seis ações: corrigir o defeito encontrado, com o teste de regressão primeiro; testes com o Mongo real para os registros antigos; um teste direto do `sensor_data` no `ExecutionRecord`; avaliar o `test_example_pipeline.py`; a regra de testes no `CLAUDE.md` e no playbook; e a documentação. Sem commit, push nem PR.
+- **Auditoria:** sem `pytest-cov` instalado, foi feita lendo os módulos e os testes. A cobertura estava boa. Achados:
+  - **um defeito real:** uma execução no formato antigo ficava presa em `running`. Isso foi confirmado com um script descartável, fora do repositório, com o handler, o cliente HTTP e a Execution API reais;
+  - **migração pelo `PUT` não testada** com o Mongo;
+  - **o `test_example_pipeline.py`**, sem nada que outro teste não verifique;
+  - **lacunas baixas**, que não foram implementadas: `submit.py`, `demo_detection.py`, o consumidor do RabbitMQ só no `real_broker` e o Compose sem teste automatizado.
+- **Correção:** `api/executions/app.py`. O `PATCH` lê o registro antes de qualquer escrita: 404 ou 422 sem mudar nada. A execução antiga fica `queued`, com a mensagem no `DEAD_LETTER`. O `try_start` atômico, o `RETRY` das falhas de infraestrutura e as execuções de outros workers não mudaram. A alternativa descartada (responder 204 e gravar `failed` num documento que continua ilegível) está no [ADR 025](adr/025-declarative-pipeline-definitions.md#atualização-de-17122026-auditoria-de-testes).
+- **Testes:**
+  - **criados:** o simulador `UnreadableExecutionRepository` e a fixture `unreadable_execution_api` em `tests/conftest.py`; os testes de regressão, que falharam antes da correção (4 falhas, 741 passed) e passaram depois; 2 testes `real_mongo`; e `tests/unit/repositories/test_execution_record.py`;
+  - **removido:** `tests/unit/pipeline/test_example_pipeline.py`.
+- **Resultados:**
+  - suíte canônica: **744 passed, 14 skipped**;
+  - `real_mongo`: **7 passed**, com o contêiner `mongo` ligado só para isso e desligado depois. Os bancos dos testes foram apagados, e o `mlops_workflows_e2e` foi mantido;
+  - Ruff com `api` e `worker`, e `okf_lint`: OK.
+- **Instruções:** a regra "Testes acompanham cada mudança de comportamento" entrou no `CLAUDE.md`, e o [playbook](playbooks/document-a-change.md) passou a citá-la.
+- **Documentação:** ADR 025 (a afirmação errada foi marcada, e entrou a seção de atualização), `api.md`, `worker.md`, `pipeline.md`, os diagramas `pipeline-architecture` e `architecture-overview`, `test-suite.md`, status e handoff.
+- **Versionamento (autorizado):** commit e push na `feature/pipelines-declarativos`, atualizando o PR #23. Do `CLAUDE.md`, entrou só a regra de testes: a versão do commit foi montada a partir do `HEAD` mais a regra e posta no índice, sem tocar na árvore de trabalho. A alteração anterior do usuário continua local.
+
+**Revisão crítica dos pipelines declarativos, correções e versionamento (ADR 025)**
+
+- **Pedido do usuário:**
+  - aprovou: sem `PATCH`; diretório vazio na falha de construção (ADR 019); manter a formatação do Ruff; remover só os dois bancos temporários desta tarefa, depois de conferir as evidências;
+  - pediu uma revisão crítica e independente, sem alterar código;
+  - depois, aprovou as correções e autorizou commit, push e PR empilhado sobre o #22, se tudo passasse.
+- **Bancos:** `mlops_workflows_declarative_e2e` (contêiner `mongo`) e `mlops_workflows_declarative_compose` (volume do Compose, com só o serviço `mongo` levantado e `down` sem `-v`). Foram removidos depois de conferidos com os dumps (mesmos documentos e ids) e de gravado um `SHA256SUMS` em cada diretório de evidências. Mantidos: `mlops_workflows_e2e`, `mlops_workflows`, o volume, as imagens e os contêineres.
+- **Revisão:** feita pelo agente principal e por um agente separado, que recebeu só o código. Nenhum bug impedia o commit. O achado principal foi verificado com um teste rápido: uma cadeia de 1200 etapas declarada de trás para frente estourava a recursão de `graph.find_cycle`, e o `POST /pipelines` respondia 500, porque o Pydantic não converte `RecursionError`.
+- **Correções (aprovadas):**
+  - `MAX_STEPS = 20` e `Field(min_length=1, max_length=MAX_STEPS)` no `PipelineRecord`: 422 em vez de 500, e um limite parcial ao consumo de memória do Worker 2, sem garantia;
+  - `PreparationHandler`: um `ValueError` na leitura do pipeline (422 da API ou registro inválido) vai para o `DEAD_LETTER`; erros de conexão e 5xx continuam em `RETRY`;
+  - removido o parâmetro sem uso da fixture `execution` em `test_pipeline_factory.py`, e renomeado o teste `test_the_execution_api_needs_no_pipeline_settings`, com a mesma conferência.
+- **Testes:** +10 (limites, 422 da API e saídas do Worker 1). Suíte canônica: **741 passed, 12 skipped**. Ruff com `api` e `worker`: OK. Os testes com modelos e serviços reais não foram repetidos, porque as mudanças não os afetam.
+- **Documentação:**
+  - ADR 025 com a seção "Revisão crítica" e as limitações: registros antigos (um só quebra o `GET /pipelines`, e a migração é pelo `PUT`), histórico dependente do catálogo, caminhos externos sem restrição (restringir antes de qualquer acesso não confiável) e memória;
+  - correção de "uma etapa com dois detectores" para "um pipeline com dois detectores";
+  - atualizadas a `execution.md`, a `api.md`, a `worker.md` (Worker 1 com 422 → `DEAD_LETTER`), o status, a suíte de testes, o plano e o handoff.
+- **Versionamento:** commit, push e PR empilhado sobre o #22 (`feature/separa-apis`). A alteração local do `CLAUDE.md` ficou fora.
+
+**Pipelines declarativos cadastrados pela Pipeline API (ADR 025)**
+
+- **Pedido do usuário:**
+  - planejar uma arquitetura genérica de pipelines, sem builders específicos;
+  - aprovou a alternativa C com seis ressalvas: não descartar dados do Mongo; demonstrar pipelines diferentes sem código Python; ordem de declaração indiferente; "PATCH" valida a definição completa; `pipeline_id` do evento igual ao da cópia; YOLO estrito sem regressões;
+  - autorizou a branch `feature/pipelines-declarativos`, sem commit nem push antes da revisão.
+- **Código criado:**
+  - `mlops_workflows/pipelines/component_specs.py`: specs (`YoloObjectDetectionSpec`, `DetectionVisualizationSpec`, `ClassCountingSpec`), `OutputSlot` e a união `ComponentSpec`;
+  - `mlops_workflows/pipeline/graph.py`: `find_duplicates`, `find_unknown_dependencies` e `find_cycle`;
+  - `mlops_workflows/components/object_detection/detectors/yolo_detector_config.py`: `YoloDetectorConfig` estrito, reexportado por `yolo_detector.py`;
+  - `mlops_workflows/artifacts/reference_types.py`: a `ReferenceType`.
+- **Código alterado:**
+  - `repositories/pipeline_record.py`: `StepDefinition` e `PipelineRecord(pipeline_id, steps, active)` com a validação do grafo;
+  - `repositories/execution_record.py`: `pipeline: PipelineRecord`, que recusa um `pipeline_id` ou um tipo de `sensor_data` divergentes;
+  - `pipeline/pipeline.py`: usa o `graph.py`, com as mesmas mensagens (os testes antigos passaram sem alteração);
+  - `worker/pipeline_factory.py`: `FACTORIES` por tipo de componente e `build_pipeline`;
+  - `worker/execution_handler.py`: o parâmetro virou `pipeline_factory`;
+  - `worker/preparation_handler.py`: copia o registro inteiro e manda uma cópia recusada para o `DEAD_LETTER`;
+  - `api/pipelines/app.py`: `create_pipeline_app(pipelines)`; o `DELETE` revalida.
+- **Removidos:** `mlops_workflows/execution/pipeline_builder.py`, `mlops_workflows/pipelines/{blood_cells,registry}.py` e os testes deles. Um teste de equivalência com o builder antigo passou antes da remoção.
+- **Testes:**
+  - novos: `test_pipeline_record.py`, `test_component_specs.py`, `test_yolo_detector_config.py`, `test_graph.py` e o teste de importação leve da Pipeline API;
+  - reescritos: `test_pipeline_factory.py`, `test_pipeline_app.py` e `test_execution_flow.py`, este com 5 pipelines cadastrados por JSON;
+  - adaptados: os outros testes de workers, APIs e repositórios;
+  - `tests/conftest.py` ganhou `pipeline_record` e `execution_record`.
+- **Divergências e problemas:**
+  - **não existe `PATCH` na Pipeline API.** A ressalva 4 foi atendida com o `PUT` e o `DELETE` validando o registro inteiro, sem rota nova;
+  - uma falha na construção agora deixa o diretório da execução vazio, porque o modelo é aberto depois do `Execution.start`;
+  - o Ruff apontou formatação nos testes novos, corrigida com `ruff format` e `ruff check --fix --select I` só nos arquivos editados nesta tarefa, e uma linha em `api/pipelines/app.py`, corrigida à mão;
+  - as saídas do Compose ficaram com dono root, e a posse foi devolvida com `chown` pela própria imagem, como em 16/12.
+- **Validação (verificado):**
+  - suíte com o YOLO real: **734 passed, 9 skipped** (linha de base: 657 + 12);
+  - experimentos: 332 + 1 skipped; `experiments/e2e/tests` com `E2E_ALLOW_REAL_MODELS=1`: 107 passed;
+  - `real_mongo` + `real_broker`: 9 passed;
+  - Ruff com `api`, `worker` e `experiments`: OK;
+  - **teste manual com processos locais** (banco novo `mlops_workflows_declarative_e2e`): 7 pipelines, 7 `succeeded`, e um cadastro com conexão errada recusado (422). As detecções do limiar padrão são idênticas às de 16/12 (17: 15 RBC, 1 WBC, 1 Platelets); o limiar 0,5 dá 10, exatamente as de confiança > 0,5. O Worker 2 só chamou a `:8002`;
+  - **Docker Compose** (banco novo `mlops_workflows_declarative_compose`): 3 pipelines `succeeded`, com as detecções idênticas;
+  - nada foi descartado: o banco `mlops_workflows_e2e` e o volume `mlops-workflows_mongo-data` continuam lá;
+  - evidências fora do Git: `outputs/e2e/2026-12-17-declarative-pipelines-{manual,compose}/`.
+- **Documentação:** [ADR 025](adr/025-declarative-pipeline-definitions.md), [plano](plans/2026-12-17-plan-declarative-pipelines.md), atualizações nos ADRs 019, 022 e 024, páginas vivas (execução, API, worker, contratos, pipeline, status, suíte e outras), diagramas, [handoff](handoff.md).
+
+## 2026-12-16
+
+**Verificação real da separação das APIs, Docker Compose e versionamento (ADR 024)**
+
+- **Pedido do usuário:**
+  - teste manual com as duas APIs, os dois workers, o RabbitMQ, o MongoDB e o YOLO real;
+  - instalar o Docker Compose, validar com `config`, fazer o build e subir os seis serviços;
+  - verificar as dependências de sistema do OpenCV e do ONNX Runtime e repetir o fluxo pelo Compose;
+  - rodar os testes, documentar, fazer commit e push e abrir o PR empilhado sobre a `feature/dois-workers-api`.
+- **Teste manual com os processos locais (verificado):** `succeeded`, 17 detecções (15 RBC, 1 WBC, 1 Platelets), imagem conferida. O Worker 1 chamou a `:8001` e a `:8002`, e o Worker 2 só a `:8002`. Cada coleção do banco `mlops_workflows_e2e` recebeu um documento.
+  - **Problema:** o `kill -INT` não parou os processos iniciados em segundo plano, porque `&` sem controle de *jobs* ignora o `SIGINT`. **Solução:** `SIGTERM`.
+- **Docker Compose:**
+  - instalado pelo usuário com `sudo apt install docker-compose` (pacote Debian 2.26.1, o mesmo repositório do `docker.io` 26.1.5);
+  - `docker compose config` válido;
+  - `up -d --build --wait` com os seis serviços.
+- **Dependências de sistema (verificado):** nenhuma falta na `python:3.12-slim`. O OpenCV 5.0.0 e o ONNX Runtime 1.31.1 importam, a sessão ONNX abre com o `best.onnx`, e o `ldd` não acusa nada faltando. O `Dockerfile` ficou sem pacotes `apt`; o risco registrado antes não se confirmou.
+- **Fluxo pelo Compose (verificado):** `succeeded`, 17 detecções, `detections.json` idêntico byte a byte ao local. O `worker-execution` só chamou `execution-api:8002`.
+  - `HOST_DATA_DIR` e `HOST_MODEL_DIR` apontaram para `outputs/e2e/2026-12-16-split-apis-compose/`, para não criar `data/` e `models/` com dono root no repositório.
+  - As saídas foram gravadas como root (a imagem roda como root), e a posse foi devolvida com `chown` pela própria imagem.
+  - `docker compose down` sem `-v`: o volume `mlops-workflows_mongo-data` ficou. Os contêineres avulsos `mongo` e `rabbitmq` não foram tocados.
+- **Testes:**
+  - suíte 657 passed + 12 skipped; experimentos 332 + 1 skipped;
+  - `-m "real_model or real_mongo or real_broker"` com o modelo e os serviços reais: **12 passed**.
+- **Código:** nenhuma mudança além da versão já descrita abaixo.
+- **Documentação:** ADR 024 (nova seção "Verificação", limitações observadas), [implantação](references/deployment.md) reescrita com os resultados, [worker](references/worker.md), [API](references/api.md), [suíte](references/test-suite.md), [status](references/status.md) e [handoff](handoff.md).
+
+**Pipeline API e Execution API separadas (ADR 024)**
+
+- **Pedido:** decisão do líder, trazida pelo usuário em 15/12/2026. A API única deveria virar dois serviços FastAPI independentes: a Pipeline API, para o cadastro, e a Execution API, para os registros, estados, saídas e falhas. O Worker 1 fala com as duas; o Worker 2, só com a Execution API. O MongoDB é o mesmo, com uma coleção por API. A construção dos pipelines **não** foi alterada.
+- **Plano aprovado** ([plano](plans/2026-12-16-plan-split-apis.md)). Decisões do usuário: Compose completo com Dockerfile; flags com padrão no ambiente; subpacotes em `api/`; branch nova `feature/separa-apis`, criada de `d086d16` em 15/12/2026, sem commit.
+- **Código:**
+  - `api/common.py` (novo): auxiliares comuns, movidos sem mudar o comportamento;
+  - `api/pipelines/` e `api/executions/` (novos): `app.py`, `mongo.py` e `__main__.py` de cada serviço, nas portas 8001 e 8002;
+  - **removidos:** `api/app.py`, `api/mongo.py` e `api/__main__.py`;
+  - `worker/connection.py`, `preparation.py`, `execution.py` e `submit.py`: `--pipeline-api-url` (só o Worker 1) e `--execution-api-url`, com as variáveis `PIPELINE_API_URL`, `EXECUTION_API_URL`, `RABBITMQ_URL` e `DATA_DIR`. O Worker 1 cria dois clientes HTTP;
+  - `worker/api_client.py`: só a docstring mudou. O endereço é o `base_url` do cliente injetado, então as classes não precisaram mudar;
+  - `Dockerfile`, `.dockerignore` e `docker-compose.yml` (novos).
+- **Por quê:** cada serviço passa a ter uma responsabilidade (SRP) e pode ser iniciado e implantado sozinho. A ligação aos endereços fica nas entradas, o que preserva o DIP. Alternativas e trade-offs estão no [ADR 024](adr/024-separate-pipeline-and-execution-apis.md).
+- **Verificado:**
+  - a Execution API não carrega o `onnxruntime` nem o `registry`, mas ainda carrega o OpenCV, pela serialização das referências (`python -c` num processo à parte);
+  - `--help` das três entradas novas ou alteradas.
+- **Testes (reais):**
+  - suíte **657 passed, 12 skipped** (antes 645 + 12); experimentos 332 + 1 skipped;
+  - Ruff `check --no-fix` e `format --check` com `api` e `worker`: OK, depois de corrigir a formatação de 3 arquivos;
+  - `-m "real_mongo or real_broker"`, autorizado e fora do sandbox, com os contêineres de 15/12/2026: **9 passed**. O `real_model` não foi executado.
+- **Problemas e soluções:**
+  - o teste das variáveis das APIs importava o FastAPI antes do `importorskip` e foi para `tests/unit/api/test_service_arguments.py`;
+  - um fixture `autouse` foi trocado por um fixture explícito (`env`), seguindo a convenção da suíte.
+- **Não verificado:** o `docker compose` não está instalado, então o Compose foi só conferido por script (PyYAML). O build da imagem e a subida dos serviços continuam **hipótese**. O MongoDB e o RabbitMQ do Compose não publicam portas no host, porque os contêineres avulsos `mongo` e `rabbitmq` já usam 27017, 5672 e 15672.
+- **Git:** os arquivos removidos foram apagados com `git rm`, então a remoção está no *staging*. O resto está fora dele. A alteração do usuário no `CLAUDE.md` não foi tocada.
+- Documentação: ADR 024 e plano (novos), [implantação](references/deployment.md) (nova), [API](references/api.md) reescrita, [worker](references/worker.md), [diagrama](diagrams/two-workers-architecture.md), ADR 022 (atualização), [estrutura](references/repository-structure.md), [contratos](references/contracts.md), [suíte](references/test-suite.md), [status](references/status.md), índices e [handoff](handoff.md).
+
+## 2026-12-15
+
+**MongoDB real e teste manual de ponta a ponta (ADR 022)**
+
+- **Ambiente:** o usuário subiu o `mongo:8` em Docker (contêiner `mongo`, porta 27017). O RabbitMQ 4.4.1 já estava rodando.
+- **`real_mongo`:** `MONGODB_URL=mongodb://localhost:27017 UV_NO_CACHE=1 uv run --offline --no-sync python -m pytest -q -rs -p no:cacheprovider -m real_mongo tests/integration/api` → **5 passed**, fora do sandbox.
+- **Teste manual (verificado):** API, Worker 1 e Worker 2 em segundo plano, banco `mlops_workflows_e2e`, YOLO ONNX real. Cadastro (201) → evento → `queued` → `succeeded` com 3 saídas. Detalhes no [worker](references/worker.md#teste-manual-de-ponta-a-ponta-15122026).
+- **Problema encontrado:** o exemplo de cadastro da [API](references/api.md#comandos) informava `class_names` numa ordem diferente da do modelo, e a primeira execução saiu com os rótulos trocados (hemácias como "Platelets"), sem nenhum erro. **Solução:** o exemplo passou a omitir `class_names` (nomes lidos dos metadados do ONNX), com um aviso. Repetido: 17 detecções (15 RBC, 1 WBC, 1 Platelets), imagem conferida.
+- Nessa primeira etapa, só a documentação mudou; a suíte principal deu 634 passed + 11 skipped.
+
+**`class_names` conferido com os metadados do ONNX (ADR 023), evidências e revisão da branch**
+
+- **Pedido do usuário:** conferir `class_names` no detector, ao carregar o ONNX, com erro explícito quando houver divergência; sem `class_names`, manter o comportamento; a API não carrega o modelo. Também preservar as evidências, remover só o banco `mlops_workflows_e2e` e revisar a branch inteira.
+- **Código:**
+  - `YoloDetector`: a leitura dos metadados saiu para `_read_metadata_class_names()` e passou a rodar em todo carregamento. Um `class_names` diferente dos metadados, em nome ou em ordem, levanta `ValueError` com as duas listas.
+  - **Mudança de comportamento:** com `class_names`, metadados ilegíveis agora são erro.
+  - `execution_repository.py`: docstring com linha emendada, reescrita.
+- **Por quê:** o índice da classe vira posição em `class_names`, então uma ordem errada troca os rótulos sem dar erro (visto no teste manual). A regra precisa do modelo carregado e por isso fica no construtor, não no Pydantic ([ADR 023](adr/023-yolo-class-names-checked-against-metadata.md)).
+- **Testes (reais):** 9 unitários e 1 `real_model` novos; três dublês de sessão ganharam metadados vazios. Suíte **643 passed, 12 skipped**. `-m real_model` com o `best.onnx` (autorizado): **3 passed**. Experimentos 332 + 1 skipped. Ruff com `worker` e `api` OK.
+- **Evidências:** guardadas em `outputs/e2e/2026-12-15-two-workers-manual/`, fora do Git, com `SHA256SUMS` conferido: saídas, logs e cópia do banco. Depois, só o `mlops_workflows_e2e` foi removido; sobraram `admin`, `config` e `local`.
+- **Incidente:** um `SHA256SUMS` foi gerado por engano na raiz do repositório. O arquivo, criado nesta tarefa e não versionado, foi apagado.
+- **Revisão da branch (desde `323e75d`):**
+  - **Lido:** o código de `api/`, de `worker/` e de `mlops_workflows/repositories/` (inclusive os arquivos novos) e o `test_execution_handler.py`.
+  - **Não lido:** os demais testes novos, só executados.
+  - Nenhuma regressão encontrada além da docstring.
+  - **Desvio anterior à branch:** o `BloodCellsSettings` usa só `extra="forbid"`, sem `strict=True` como pede o `CLAUDE.md`. Ele já era assim no `worker/pipeline_catalog.py` de `323e75d` e só mudou de arquivo.
+
+  Propostas, sem implementação:
+  - `PIPELINE_SETTINGS` e `FACTORIES` são dois mapas com as mesmas chaves, e nenhum teste confere que coincidem;
+  - os endpoints `async` da API chamam o `pymongo` síncrono e bloqueiam o laço de eventos;
+  - o 409 para qualquer `ValueError` pode esconder erros internos;
+  - o `PreparationHandler` depende da classe concreta `HttpPipelineRepository`;
+  - a API importa o `onnxruntime` (sem carregar o modelo) pela cadeia `registry` → `blood_cells` → `yolo_detector`.
+
+**Ajustes finais antes do commit**
+
+- **Decisões do usuário:**
+  - implementar as propostas 1 (teste dos mapas) e 2 (endpoints síncronos);
+  - manter as propostas 3, 4 e 5 como limitações registradas;
+  - não alterar o `BloodCellsSettings`;
+  - deixar a alteração anterior do `CLAUDE.md` fora do commit, sem descartá-la;
+  - acrescentar um teste do Worker 2 com `class_names` errado.
+
+  Veja a [atualização do ADR 022](adr/022-two-workers-crud-api.md#atualização-de-15122026).
+- **Código:** em `api/app.py`, os quatro endpoints com corpo passaram a `def`, com o corpo lido pela dependência assíncrona `raw_body`.
+- **Testes novos:**
+  - `test_the_api_accepts_only_pipelines_the_worker_can_build`;
+  - `test_class_names_out_of_metadata_order_fail_the_execution`, com a fábrica e o detector reais e a sessão ONNX simulada.
+- **Testes (reais):**
+  - suíte **645 passed, 12 skipped**;
+  - `real_mongo` 5, `real_broker` 4 e `real_model` 3 passed;
+  - experimentos 332 + 1 skipped;
+  - Ruff com `worker` e `api` OK.
+- **Teste manual repetido** com a API real sobre o MongoDB:
+  - `class_names` errado → `failed`, com a mensagem;
+  - sem `class_names` → `succeeded`, 17 detecções;
+  - `PATCH` inválido → 422.
+
+  As evidências estão em `outputs/e2e/2026-12-15-two-workers-rerun/`; depois, o banco `mlops_workflows_e2e` foi removido de novo.
+
+## 2026-12-14
+
+**Dois workers, duas filas, API CRUD e MongoDB (ADR 022)**
+
+- **Contexto:** o líder mudou os requisitos:
+  - Worker 1 de preparação e Worker 2 de execução;
+  - duas filas;
+  - uma API REST só de CRUD;
+  - o MongoDB.
+
+  Diretriz do usuário: o menor aumento de complexidade.
+- **Decisões do usuário:**
+  - dependências `fastapi`, `uvicorn`, `pymongo` (extra `api`) e `httpx` (extra `worker` e `dev`), instaladas com `uv sync --extra worker --extra api`;
+  - o Worker 2 monta o builder a partir da cópia da configuração no registro;
+  - branch nova `feature/dois-workers-api`, a partir da `feature/worker`;
+  - testes reais com RabbitMQ e MongoDB.
+
+  Veja o [plano](plans/2026-12-14-plan-two-workers-api.md).
+- **Código:**
+  - API em `api/` (`create_app`, repositórios Mongo, `python -m api`);
+  - Worker 1 (`PreparationHandler`, `python -m worker.preparation`);
+  - Worker 2 (`ExecutionHandler` sem publicador de resultados e com o builder da cópia; `python -m worker.execution`);
+  - `HttpExecutionRepository`/`HttpPipelineRepository`;
+  - consumidor genérico com publisher confirms;
+  - `PipelineRecord` e o novo `PipelineRepository`;
+  - `mark_failed` também a partir de `queued`;
+  - `BloodCellsSettings` e `PIPELINE_SETTINGS` na biblioteca.
+- **Removidos:** `mlops_workflows/domain.py`, `InMemoryPipelineRepository`, `worker/pipeline_catalog.py`, `worker/result_publisher.py`, `worker/__main__.py`, a fila `execution-results` e os testes correspondentes. O `worker/submit.py` passou a publicar eventos.
+- **Problema encontrado:** o FastAPI valida o corpo no modo Python, e os modelos estritos recusaram datas e enums em JSON (422). **Solução:** a API lê o corpo bruto com `model_validate_json`.
+- **Testes (reais):**
+  - suíte principal **634 passed, 11 skipped** (antes 596 + 3). Os pulados são 5 `real_mongo`, 4 `real_broker` (sem as variáveis de ambiente) e 2 `real_model`;
+  - experimentos 332 passed + 1 skipped;
+  - **`real_broker` com o RabbitMQ 4.4.1: 4 passed**. Inclui o fluxo pelas duas filas reais e a publicação confirmada dentro do callback da conexão, que era hipótese;
+  - Ruff `check --no-fix` e `format --check` OK em `mlops_workflows tests scripts examples docs worker api`.
+- **Não verificado:** os 5 testes `real_mongo`. O MongoDB não está rodando, e o usuário não está no grupo `docker`, então o agente não consegue subir o contêiner.
+- **Documentação:**
+  - novos: [ADR 022](adr/022-two-workers-crud-api.md), [API](references/api.md) e [diagrama dos dois workers](diagrams/two-workers-architecture.md);
+  - [worker](references/worker.md) reescrito;
+  - atualizações nos ADRs 001, 019 e 021;
+  - corrigidas as páginas vivas que ainda diziam que o `PipelineSelector` "continua esqueleto". Era uma divergência anterior a esta tarefa: ele saiu em 11/12/2026.
+
+## 2026-12-11
+
+**Worker verificado com RabbitMQ real**
+
+- **Ambiente:** o usuário instalou o Docker (`docker.io` 26.1 do Debian 13) e subiu o `rabbitmq:4-management`, versão **4.4.1**.
+- **Testes `real_broker`:** 3 passed. O primeiro já existia: a mensagem roda o pipeline e o resultado chega na fila de saída. Dois são novos: `RETRY` entrega 4 vezes e manda para a DLQ; `DEAD_LETTER` manda na primeira entrega.
+- **Medido:** `x-delivery-limit: 3` com `basic_reject(requeue=True)` = 4 entregas no total (1 + 3 novas tentativas). Com `basic_nack(requeue=True)`, a mensagem foi entregue 12 vezes, até o teto da sondagem, sem ir para a DLQ: a escolha do `basic_reject` está confirmada.
+- **Corrigido:** o temporizador de segurança do teste disparava depois de a conexão fechar; agora é cancelado.
+- **Registrado:** o pika 1.5.1 já marca o `BlockingConnection` como obsoleto; migrar para `pika.Connection` é tarefa futura.
+
+**Worker com RabbitMQ (VISRES-310; ADRs 020 e 021)**
+
+- **Decisões do usuário:** código no pacote `worker/` deste repositório; cliente `pika` como dependência opcional `worker` (instalado: pika 1.5.1); cópia da configuração só gravada no registro; commit do planejamento no PR #19 (`6a389c0`) e nova branch `feature/worker`.
+- **Biblioteca:** `SerializedReference` e `SerializedEvent` (ADR 020); `ExecutionMessage`; `ExecutionRecord`, `ExecutionRepository`, `JsonFileExecutionRepository` e `InMemoryPipelineRepository` em `mlops_workflows/repositories/`; `BloodCellsPipelineBuilder` em `mlops_workflows/pipelines/`; `PipelineNotFoundError` em `domain.py`; esqueleto `PipelineSelector` removido.
+- **Worker:** `ExecutionHandler` (fronteira de novas tentativas no `try_start`), `Outcome`, catálogo local, adaptador pika (filas quorum, `x-delivery-limit: 3`, DLQ, thread por mensagem com `add_callback_threadsafe`), `python -m worker` e `python -m worker.submit`.
+- **Verificação conferida na documentação (agente de pesquisa):** desde o RabbitMQ 4.3 o `basic_nack` não conta para o limite de entregas, por isso o worker usa `basic_reject`; o padrão do pika para trabalho longo é a thread com `add_callback_threadsafe`.
+- **Testes (reais):** suíte principal 596 passed, 3 skipped (antes 535 + 2); o novo pulado é o `real_broker`, sem `RABBITMQ_URL`. Ruff (`check --no-fix` e `format --check`) OK em `mlops_workflows tests scripts examples docs worker`; `okf_lint` OK.
+- **Não verificado:** RabbitMQ real (Docker e RabbitMQ não estão instalados; o sandbox não tem rede). O limite exato de entregas e o dead-letter pelo exchange padrão continuam hipótese.
+- **Problema encontrado:** um script em `scripts/` não importa a biblioteca (o projeto não é instalado no `.venv`); a submissão virou o módulo `worker.submit`.
+
+## 2026-12-10
+
+**Planejamento de Worker, API e Banco de Dados (sem código)**
+
+- **Contexto:** a biblioteca será usada por um worker com RabbitMQ; a API será feita com FastAPI e o banco com MongoDB, com CRUD. O banco começa com os pipelines de detecção de células e de pessoas (modelo a pesquisar).
+- **Jira:** a VISRES-306 virou "Banco de Dados", a VISRES-310 virou "Worker" e foi criada a VISRES-376 "API", no formato de painéis das tarefas antigas e com descrições resumidas a pedido do usuário. Status não alterados.
+- **Decisões aprovadas** (avaliação de requisitos sugeridos pelo ChatGPT, com ajustes): desativação por `active`; cópia da configuração em cada execução no lugar de versionamento; cadastro só com `PipelineBuilder` correspondente; mensagem com só o `execution_id`; idempotência por troca condicional de status; novas tentativas só antes do início do pipeline, e DLQ para o resto.
+- **Ordem:** seguindo o líder, o usuário decidiu começar pelo **Worker**, com repositórios locais; depois vêm o Banco de Dados e a API. O plano de implementação do Worker está em elaboração.
+- **Documento:** [plano](plans/2026-12-10-plan-worker-api-database.md), que guarda os detalhes que saíram das descrições resumidas do Jira.
+
+**Itens 6, 8 e 7 do roteiro de melhorias (ADRs 017, 018 e 019)**
+
+- **Contexto:**
+  - o usuário pediu uma avaliação da análise arquitetural feita pelo ChatGPT (PDF local, fora do Git) e um roteiro de 8 melhorias;
+  - depois de ouvir o líder, reordenou o roteiro por prioridade (7, 8, 6, 4, 3, 5, 1, 2) e pediu para aplicar, testar e validar **só os itens 7, 8 e 6**;
+  - a implementação seguiu a ordem 6 → 8 → 7, porque cada item usa o anterior;
+  - foi feita na branch nova `feature/definicao-execucao`, criada a partir da `feature/evento-entrada` (`ae96e4d`), com as alterações locais preservadas. Nada foi commitado.
+- **Decisões do usuário:** fonte única das saídas no componente (alternativa C); diretório `<raiz>/<shop>/<sensor>/<execution_id>`; aprovação das 5 mudanças de contrato:
+  1. `prepare()` do YOLO devolve `ImageContent`;
+  2. `Step` sem o campo `output_artifacts`;
+  3. `Pipeline.inputs`;
+  4. `ArtifactReference` `frozen`;
+  5. `PipelineRepository` devolve `PipelineBuilder`.
+- **Item 6 ([ADR 017](adr/017-declared-component-contract.md)):**
+  - `Component` ganha `input_types`, `output_artifacts` e `validate_inputs`;
+  - os cinco componentes e o `DetectionReference` trocam `isinstance`/`TypeError` por Pydantic;
+  - `ObjectDetectionComponent.prepare()` devolve `ImageContent`;
+  - `examples/demo_detection.py` e o teste real foram ajustados.
+- **Item 8 ([ADR 018](adr/018-data-flow-validated-on-construction.md)):**
+  - `Step.output_artifacts` lê o componente;
+  - as entradas da etapa são conferidas na criação;
+  - `Pipeline.inputs` e as regras de fluxo de dados: entrada declarada ou saída de ancestral, sem dois produtores no mesmo `location`, sem gravar sobre entrada;
+  - `ArtifactReference` imutável.
+- **Item 7 ([ADR 019](adr/019-pipeline-definition-and-execution.md)):**
+  - pacote `mlops_workflows/execution/`, com `Execution.start` (diretório exclusivo, recusa diretório existente e ids que não são nome de diretório) e `PipelineBuilder` (`sensor_data` do `Event` como entrada);
+  - `PipelineRepository.get_by_id() -> PipelineBuilder`.
+  - Página nova: [definição e execução](references/execution.md).
+- **Validação (comandos canônicos):**
+  - suíte 535 passed + 2 skipped (antes, 476 + 2);
+  - experimentos 332 + 1 skipped;
+  - Ruff `check --no-fix` e `format --check` OK, também em `experiments`;
+  - `okf_lint` OK.
+  - teste com o YOLO real (`-m real_model`, autorizado pelo usuário): 2 passed, 535 deselected.
+- **Documentos vivos atualizados:**
+  - contratos, componentes e as páginas de cada componente;
+  - pipeline, WorkflowRunner, evento e ciclo de vida;
+  - mecanismos transitórios (saiu o `prepare()` divergente) e invariantes (I19 e I20);
+  - riscos (perguntas 1–3 respondidas) e testes;
+  - playbooks de componente e artefato;
+  - diagramas da arquitetura do pipeline e da visão geral.
+- **Limitações:**
+  - caminhos comparados como texto;
+  - diretório da execução não é limpo em caso de falha;
+  - `PipelineRepository` e `PipelineSelector` continuam sem implementação.
+
+## 2026-12-09
+
+**Nova apresentação para o time, com demo ao vivo pelo `WorkflowRunner`** (plano aprovado pelo usuário; material fora do Git, em `/home/visioer/Projetos/apresentacao-mlops-workflows-2026-12/`; não versionar nem publicar)
+
+- **Decisões do usuário:** slides HTML locais; demo com várias imagens do BCCD; pasta nova, preservando a apresentação de 02/12/2026 (`../apresentacao-mlops-workflows/`, só lida, sem alteração).
+- **Material:**
+  - `slides/index.html`: 14 slides autocontidos, sem rede, com as imagens em `slides/img/`;
+  - `demo/executar_pipeline.py`: um `Pipeline` detect → visualize + count por imagem, executado por `WorkflowRunner().run()`, com o `YoloDetector` carregado uma vez e injetado. Um invólucro local (`TimedComponent`) só imprime o progresso e repassa as mesmas referências;
+  - `demo/roteiro-apresentacao.md`: roteiro com o plano B;
+  - `resultados/`: saídas reais do ensaio, protegidas no script, com `SHA256SUMS` (24 arquivos).
+- **Ensaio real (YOLO ONNX em CPU, 09/12/2026):**
+
+  | Imagem | RBC / WBC / Plaq. |
+  |---|---|
+  | BloodImage_00236 | 15 / 1 / 1 |
+  | BloodImage_00031 | 16 / 2 / 1 |
+  | BloodImage_00065 | 6 / 2 / 0 |
+  | BloodImage_00068 | 10 / 1 / 3 |
+  | BloodImage_00135 | 15 / 1 / 2 |
+
+  - Cerca de 0,1 s por pipeline;
+  - o `detections.json` da 00236 é idêntico (`cmp`) ao da demo manual de 02/12/2026;
+  - uma segunda execução a partir da pasta final reproduziu as mesmas contagens.
+- **Observação (hipótese):** na BloodImage_00135, a anotação do BCCD não tem WBC, mas a imagem mostra um leucócito, que o YOLO detectou com 0,91. Pode ser uma lacuna da anotação; não foi verificado.
+- **Divergência apontada, não corrigida:** a ref local `origin/rc` (`fe32101`) tem os PRs #5 a #13 mesclados. A tabela "Integração por branch" do [status](references/status.md) ainda lista os #6, #7, #8, #9, #10 e #11 como abertos. A ref não foi atualizada com `git fetch` (sem rede no sandbox).
+- **Validação:**
+  - suíte 476 passed + 2 skipped (comando canônico);
+  - `ruff check --no-fix` e `ruff format --check` do script: OK;
+  - `sha256sum -c` na pasta final: OK;
+  - slides 4, 6, 11 e 12 renderizados no Firefox headless e conferidos.
+  - Nenhum código do pacote foi alterado.
+- **Ajustes pedidos pelo usuário no mesmo dia:**
+  - mostrar só o estado atual: saíram as comparações com 02/12/2026;
+  - não mencionar PRs: a legenda passou a ter implementado, experimental e não implementado;
+  - novo slide com o diagrama da arquitetura com setas (`WorkflowRunner` → `Pipeline` → `Step` → `Component` → artefatos → arquivos; detector injetado; `Event`, `PipelineSelector` e `PipelineRepository` planejados).
+  - O objetivo declarado da apresentação: mostrar a arquitetura atual, como as camadas se conectam, e o pipeline de detecção de células rodando de ponta a ponta, automaticamente.
+- **Suíte com o YOLO real** (autorizada pelo usuário): 478 passed, nenhum pulado.
+- **Revisão completa da apresentação** (plano aprovado pelo usuário): 16 slides.
+  - **Estrutura:** arquitetura atual; demo; próximos passos.
+  - **Classificação, conferida no código:**
+    - VQA e parser de texto: "implementados, não integrados", porque o pacote não tem `VisualQuestionAnswerer` real;
+    - `Event`: validado, sem consumidor;
+    - vídeo: sem componente que o use;
+    - relatório de execução: usado só em `experiments/e2e`;
+    - `PipelineRepository` (interface) e `PipelineSelector` (esqueleto): pendentes.
+  - **Diagramas novos:**
+    - relações entre as classes;
+    - sequência de execução de uma etapa;
+    - pipeline com as duas entradas do `visualize`;
+    - grafo × ordem de declaração;
+    - arquitetura futura (API, worker, banco, armazenamento);
+    - cenário em 8 passos;
+    - sequência de implementação com dependências.
+  - **Arquitetura futura apresentada como proposta.** Banco, API, worker e armazenamento por loja, sensor e execução não estão em nenhuma decisão aprovada; o [ADR 001](adr/001-workflow-architecture.md) está "Proposto" e deixa em aberto API ou fila e a tecnologia de armazenamento.
+  - **Script da demo:** a impressão passou a mostrar etapa, componente, entradas e saída. As 5 saídas do YOLO real são idênticas (`cmp`) às preparadas.
+  - **Renderização:** os 16 slides foram renderizados no Firefox headless e revisados. Foram corrigidos textos cortados e sobrepostos e uma seta cruzada. Resta um cruzamento de linhas no slide 13, que não esconde nenhum rótulo.
+- **Apresentação reduzida a 11 slides** (pedido do usuário, por falta de tempo): saíram Camadas, Original × anotada, Testes, Cenário e Limitações. A galeria passou a mostrar as 5 imagens; o número de testes e o cenário ficaram no roteiro, como fala.
+
 ## 2026-12-07
 
 **VISRES-303 — `Event` organizado e validado** (plano aprovado pelo usuário, inclusive a padronização dos identificadores; commit, push e PR autorizados pelo usuário)

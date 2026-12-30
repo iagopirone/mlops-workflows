@@ -1,20 +1,20 @@
 """Check how artifacts pass between steps run by the ``WorkflowRunner``.
 
-The ``Pipeline`` does not check that a step's inputs match its component or
-that they are produced by another step: these tests record what happens at
-execution time, without changing the contracts.
+The ``Pipeline`` checks the data flow when it is built: every input of a
+step must be a declared pipeline input or the output of a step it depends
+on, and must match the types its component expects. A wrong wiring is
+refused before any step runs, so no file is written.
 """
 
 import cv2
 import numpy as np
 import pytest
+from pydantic import ValidationError
 
+from mlops_workflows.artifacts.detection.detection_content import DetectionContent
 from mlops_workflows.artifacts.detection.detection_reference import DetectionReference
 from mlops_workflows.pipeline.pipeline import Pipeline
 from mlops_workflows.pipeline.step import Step
-from mlops_workflows.workflow_runner.step_execution_error import (
-    StepExecutionError,
-)
 from mlops_workflows.workflow_runner.workflow_runner import WorkflowRunner
 
 
@@ -26,7 +26,11 @@ def replace_step(pipeline: Pipeline, step_name: str, **changes) -> Pipeline:
         if step.step_name == step_name:
             fields.update(changes)
         steps.append(Step(**fields))
-    return Pipeline(pipeline_id=pipeline.pipeline_id, steps=tuple(steps))
+    return Pipeline(
+        pipeline_id=pipeline.pipeline_id,
+        inputs=pipeline.inputs,
+        steps=tuple(steps),
+    )
 
 
 def copy_inputs(pipeline: Pipeline) -> Pipeline:
@@ -63,40 +67,52 @@ def test_equivalent_references_in_different_instances_link_the_steps(
     )
 
 
-def test_inputs_in_the_wrong_order_fail_at_execution(
-    tmp_path, build_detection_pipeline
+def test_inputs_in_the_wrong_order_are_refused_before_running(
+    tmp_path, build_detection_pipeline, output_files
 ):
-    """Accept the pipeline, then fail ``visualize`` after ``detect`` wrote."""
+    """Refuse the step when its inputs are swapped; nothing is written."""
     pipeline = build_detection_pipeline(tmp_path)
     image, detections = pipeline.steps[1].input_artifacts
-    swapped = replace_step(pipeline, "visualize", input_artifacts=(detections, image))
 
-    with pytest.raises(StepExecutionError) as error:
-        WorkflowRunner().run(swapped)
+    with pytest.raises(ValidationError, match="inputs do not match its component"):
+        replace_step(pipeline, "visualize", input_artifacts=(detections, image))
 
-    assert error.value.step_name == "visualize"
-    assert isinstance(error.value.__cause__, ValueError)
-    assert (tmp_path / "detections.json").exists()
-    assert not (tmp_path / "annotated.png").exists()
-    assert not (tmp_path / "counts.json").exists()
+    for name in output_files:
+        assert not (tmp_path / name).exists()
 
 
-def test_input_that_no_step_produces_fails_the_consumer(
+def test_stale_file_that_no_step_writes_is_refused(tmp_path, build_detection_pipeline):
+    """Refuse an input that is neither declared nor produced, even if it exists.
+
+    Before the data-flow check, ``count`` would silently read a leftover file
+    from an earlier run.
+    """
+    pipeline = build_detection_pipeline(tmp_path)
+    stale = DetectionReference(name="detections", location=str(tmp_path / "old.json"))
+    DetectionContent(data=[]).dematerialize(stale)
+
+    with pytest.raises(ValidationError, match="neither a pipeline input"):
+        replace_step(pipeline, "count", input_artifacts=(stale,))
+
+
+def test_reading_an_output_without_depending_on_its_step_is_refused(
     tmp_path, build_detection_pipeline
 ):
-    """Fail ``count`` when it reads a path that no step writes."""
+    """Require the execution dependency when a step reads another's output."""
     pipeline = build_detection_pipeline(tmp_path)
-    unproduced = DetectionReference(
-        name="detections", location=str(tmp_path / "other.json")
+
+    with pytest.raises(ValidationError, match="without depending on it"):
+        replace_step(pipeline, "count", depends_on=())
+
+
+def test_reading_a_produced_location_with_another_reference_is_refused(
+    tmp_path, build_detection_pipeline
+):
+    """Refuse a reference that disagrees with the producer about a location."""
+    pipeline = build_detection_pipeline(tmp_path)
+    renamed = DetectionReference(
+        name="other", location=pipeline.steps[0].output_artifacts[0].location
     )
-    broken = replace_step(pipeline, "count", input_artifacts=(unproduced,))
 
-    with pytest.raises(StepExecutionError) as error:
-        WorkflowRunner().run(broken)
-
-    assert error.value.step_name == "count"
-    assert isinstance(error.value.__cause__, FileNotFoundError)
-    assert (tmp_path / "detections.json").exists()
-    assert (tmp_path / "annotated.png").exists()
-    assert not (tmp_path / "other.json").exists()
-    assert not (tmp_path / "counts.json").exists()
+    with pytest.raises(ValidationError, match="writes"):
+        replace_step(pipeline, "count", input_artifacts=(renamed,))

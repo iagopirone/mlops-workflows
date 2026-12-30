@@ -59,7 +59,8 @@ A composição é independente do detector que produziu as detecções. O objeti
 
 ## Cuidados
 
-- Não extrair `.data` no `prepare()`: a convenção foi aplicada no visualizador e no VQA em 17/11/2026. `ObjectDetectionComponent` ainda retorna `np.ndarray`; veja [contratos](contracts.md).
+- Não extrair `.data` no `prepare()`: a convenção vale para todos os componentes desde 10/12/2026, quando o `ObjectDetectionComponent` passou a devolver `ImageContent` ([ADR 017](../adr/017-declared-component-contract.md)); veja [contratos](contracts.md).
+- Referências são imutáveis desde 10/12/2026: para outro destino, crie uma referência nova ([ADR 018](../adr/018-data-flow-validated-on-construction.md)).
 - Não sobrescrever a imagem original: trabalhar com `image_content.data.copy()`.
 - Preservar distinção entre imagem original e imagem anotada por referência de saída diferente.
 - Não confundir estrutura Pydantic válida com coordenadas semanticamente corretas.

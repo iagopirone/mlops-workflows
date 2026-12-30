@@ -3,11 +3,15 @@
 import json
 from pathlib import Path
 
+from pydantic import TypeAdapter
+
 from mlops_workflows.artifacts.detection.detection import Detection
 from mlops_workflows.artifacts.detection.detection_content import (
     DetectionContent,
 )
 from mlops_workflows.artifacts.interface import ArtifactReference
+
+_DETECTIONS = TypeAdapter(list[Detection])
 
 
 class DetectionReference(ArtifactReference):
@@ -22,9 +26,5 @@ class DetectionReference(ArtifactReference):
 
         data = json.loads(path.read_text(encoding="utf-8"))
 
-        if not isinstance(data, list):
-            raise TypeError("Expected a list of detections.")
-
-        detections = [Detection.model_validate(item) for item in data]
-
-        return DetectionContent(data=detections)
+        # Pydantic rejects anything but a list of valid detections.
+        return DetectionContent(data=_DETECTIONS.validate_python(data))
