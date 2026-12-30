@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: Definição do pipeline e execuções
-description: Execution e PipelineBuilder em mlops_workflows/execution/ — diretório exclusivo por execução, montagem do Pipeline a partir do Event, validações, uso, limitações e testes.
+description: Definição declarativa (PipelineRecord), catálogo de componentes (specs e fábricas), build_pipeline e Execution — diretório exclusivo por execução, montagem do Pipeline a partir da definição e do Event, validações, uso, limitações e testes.
 tags:
 - pipeline
 - execution
@@ -16,24 +16,80 @@ evidence_basis: [verified, approved]
 
 # Definição do pipeline e execuções
 
-Implementado em 10/12/2026 (item 7 do roteiro de melhorias), na branch `feature/definicao-execucao`, ainda sem commit. A decisão e as alternativas estão no [ADR 019](../adr/019-pipeline-definition-and-execution.md).
+> **Atualização de 17/12/2026 ([ADR 025](../adr/025-declarative-pipeline-definitions.md)):** o `PipelineBuilder`, o `BloodCellsPipelineBuilder` e o `create_builder` foram removidos. A definição passou a ser **declarativa**, no `PipelineRecord`, e o Worker 2 monta o `Pipeline` com a função genérica `build_pipeline`. O `Execution` não mudou. Branch `feature/pipelines-declarativos`, em PR empilhado sobre o #22.
+
+A separação entre definição e execução vem do [ADR 019](../adr/019-pipeline-definition-and-execution.md) (10/12/2026). A forma declarativa vem do [ADR 025](../adr/025-declarative-pipeline-definitions.md).
 
 ## Problema resolvido
 
-Um `Pipeline` guarda componentes com destinos fixos. Antes desta mudança, executar o mesmo pipeline duas vezes sobrescrevia os arquivos da execução anterior, e o `Event.sensor_data` não tinha como chegar à primeira etapa. Agora:
+Um `Pipeline` guarda componentes vivos e destinos fixos, então não pode ser cadastrado nem reaproveitado entre execuções. Por isso:
 
-- a **definição** (`PipelineBuilder`) é reutilizável e guarda as dependências caras, como um detector carregado;
+- a **definição** (`PipelineRecord`) é só dados: etapas, componentes tipados e conexões por nome. É validada inteira no cadastro, sem abrir modelos;
 - cada **execução** (`Execution`) tem identificador e diretório próprios;
-- o `Pipeline` de cada execução é montado de novo, com o `sensor_data` do evento como entrada.
+- o `Pipeline` de cada execução é montado de novo pelo `build_pipeline`, a partir da cópia da definição gravada no `ExecutionRecord`, com o `sensor_data` do evento como entrada.
 
 ## Arquivos
 
 | Arquivo | Conteúdo |
 |---|---|
+| `mlops_workflows/repositories/pipeline_record.py` | `PipelineRecord`, `StepDefinition`, `EVENT_SENSOR_DATA` |
+| `mlops_workflows/pipelines/component_specs.py` | Specs dos componentes (configuração + portas), `OutputSlot`, `ComponentSpec` |
+| `mlops_workflows/pipeline/graph.py` | Regras de grafo comuns ao `PipelineRecord` e ao `Pipeline` |
 | `mlops_workflows/execution/execution.py` | `Execution` e o tipo `PathSegment` (nome de diretório simples) |
-| `mlops_workflows/execution/pipeline_builder.py` | `PipelineBuilder` (fábrica abstrata) |
-| `mlops_workflows/pipelines/blood_cells.py` | `BloodCellsPipelineBuilder` e `BloodCellsSettings` (desde 11/12 e 14/12/2026) |
-| `worker/pipeline_factory.py` | `create_builder(pipeline_id, config)`: builder a partir da cópia da configuração ([ADR 022](../adr/022-two-workers-crud-api.md)) |
+| `worker/pipeline_factory.py` | `FACTORIES`, `ComponentFactory`, `PipelineFactory` e `build_pipeline` (só o Worker 2) |
+
+## Definição declarativa (`PipelineRecord`)
+
+```json
+{
+  "pipeline_id": "detection-and-count",
+  "steps": [
+    {"step_name": "detect",
+     "component": {"type": "yolo_object_detection", "model_path": "/models/best.onnx",
+                   "confidence_threshold": 0.5},
+     "inputs": ["event.sensor_data"]},
+    {"step_name": "count",
+     "component": {"type": "class_counting", "classes": ["RBC"]},
+     "inputs": ["detect.detections"]}
+  ]
+}
+```
+
+- **`StepDefinition`:**
+  - `step_name`: `^[A-Za-z0-9][A-Za-z0-9_-]*$`, sem ponto, porque vira prefixo de arquivo;
+  - `component`: uma spec, escolhida por `type`;
+  - `inputs`: fontes, **na ordem** que o componente espera;
+  - `depends_on`: opcional, só para impor ordem sem passar dados. Recusa a própria etapa e nomes repetidos;
+  - a propriedade `dependencies` devolve os produtores das entradas mais o `depends_on`, sem repetição.
+- **Fontes:** `event.sensor_data` ou `<step>.<saída>`.
+- **`PipelineRecord(pipeline_id, steps, active=True)`**, com **1 a 20 etapas** (`MAX_STEPS`). O limite mantém a busca de ciclos, que é recursiva, longe do limite de recursão do Python: uma cadeia de 1200 etapas declarada de trás para frente respondia 500. Ele também limita quantos componentes e modelos uma execução cria de uma vez. O validador confere, nesta ordem:
+  1. nomes de etapa únicos;
+  2. para cada etapa: o número de entradas, a existência de cada fonte e o tipo de cada fonte contra o que o componente espera;
+  3. dependências conhecidas;
+  4. ausência de ciclos;
+  5. um tipo só para `event.sensor_data`, exposto em `sensor_data_type`.
+- **A ordem das etapas na lista não importa.**
+- A configuração é gravada normalizada, com os padrões preenchidos (por exemplo, `confidence_threshold: 0.25`).
+
+## Catálogo de componentes
+
+| `type` | Componente | Configuração | Entradas | Saída (nome, tipo, arquivo) |
+|---|---|---|---|---|
+| `yolo_object_detection` | `ObjectDetectionComponent` + `YoloDetector` | `model_path`, `class_names`, `confidence_threshold`, `iou_threshold` (`YoloDetectorConfig`) | `image` | `detections`, `detection`, `detections.json` |
+| `detection_visualization` | `DetectionVisualizationComponent` | — | `image`, `detection` | `annotated_image`, `image`, `annotated.png` |
+| `class_counting` | `ClassCountingComponent` | `classes`: lista sem repetição ou `null` | `detection` | `class_counts`, `class_count`, `counts.json` |
+
+- **Specs** (leves, só Pydantic): `strict`, `extra="forbid"`, `frozen`. As portas são `ClassVar` (`inputs`, `outputs`). Usadas pelas APIs e pelos workers.
+- **Fábricas** (`FACTORIES`, no Worker 2): `(spec, saídas) -> Component`. Importam o YOLO e o OpenCV.
+- **Componente novo:** uma spec, um item na união `ComponentSpec` e uma fábrica. Os testes de sincronia acusam a falta de uma das partes.
+
+## `build_pipeline(definition, execution, factories=FACTORIES)`
+
+- `@validate_call` estrito.
+- `ValueError("Definition 'x' cannot build pipeline 'y'.")` quando o `pipeline_id` do evento é outro.
+- Cria **todas** as referências de saída primeiro, em `<execution_dir>/<step_name>.<arquivo>`, com o nome `<step_name>.<saída>`. Só depois resolve as entradas, e por isso a ordem de declaração não importa.
+- `ValueError("No factory for component type: X")` quando falta a fábrica.
+- Devolve `Pipeline(pipeline_id, inputs=(event.sensor_data,), steps)`, que revalida tudo com os componentes reais ([ADR 018](../adr/018-data-flow-validated-on-construction.md)).
 
 ## `Execution`
 
@@ -43,44 +99,36 @@ Um `Pipeline` guarda componentes com destinos fixos. Antes desta mudança, execu
   - gera `uuid4().hex` quando o id não é dado;
   - cria `<output_root>/<shop_id>/<sensor_id>/<execution_id>` com `mkdir(parents=True, exist_ok=False)`;
   - **diretório existente:** `FileExistsError`, e nada é sobrescrito;
-  - **`shop_id`, `sensor_id` ou `execution_id` que não são um nome de diretório simples** (`^[A-Za-z0-9][A-Za-z0-9._-]*$`), como `..`, `.`, `a/b`, `-x` ou nomes com espaço: `ValidationError`, antes de criar qualquer diretório. Isso impede escapar de `output_root`;
-  - `output_root` precisa ser `Path` (texto é recusado).
-- O `Event` não mudou: aceita qualquer identificador não vazio. A restrição vale só para virar caminho.
-
-## `PipelineBuilder`
-
-| Membro | Tipo | Papel |
-|---|---|---|
-| `pipeline_id` | propriedade abstrata | identificador que o builder atende |
-| `fixed_inputs` | propriedade, padrão `()` | entradas externas comuns a todas as execuções (por exemplo, um prompt) |
-| `create_steps(execution)` | abstrato | cria os componentes e as referências de saída dentro de `execution.output_path` |
-| `build(execution)` | concreto, `@validate_call` estrito | confere o `pipeline_id` do evento e devolve o `Pipeline` |
-
-`build` levanta:
-- `ValueError` quando `execution.event.pipeline_id` não é o do builder;
-- `ValidationError` quando o argumento não é `Execution`, ou quando as etapas não formam um pipeline válido com `inputs=(event.sensor_data, *fixed_inputs)`. Por exemplo: `sensor_data` de tipo que a primeira etapa não aceita, ou etapa que lê um arquivo fora das entradas ([ADR 018](../adr/018-data-flow-validated-on-construction.md)).
+  - **`shop_id`, `sensor_id` ou `execution_id` que não são um nome de diretório simples** (`^[A-Za-z0-9][A-Za-z0-9._-]*$`): `ValidationError`, antes de criar qualquer diretório;
+  - `output_root` precisa ser `Path`.
 
 ## Uso
 
 ```python
-builder = BloodCellsBuilder(detector)  # uma vez, com o modelo carregado
-
 execution = Execution.start(event, Path("outputs"))
-pipeline = builder.build(execution)
+pipeline = build_pipeline(definition, execution)  # abre o modelo aqui
 WorkflowRunner().run(pipeline)
 ```
 
-O `BloodCellsBuilder` dos testes (`tests/integration/workflow_runner/test_execution_flow.py`) tem um equivalente no pacote desde 11/12/2026, o `BloodCellsPipelineBuilder`. Nos workers, o builder vem da cópia da configuração de cada execução ([worker](worker.md)).
+Nos workers, `definition` é `record.pipeline`, a cópia gravada no `ExecutionRecord` ([worker](worker.md)).
 
 ## Limitações e pendências
 
-- **Sem limpeza:** se `build` ou a execução falharem, o diretório criado fica vazio ou incompleto. Não há *rollback*.
-- **Registro da execução:** desde 11/12/2026, o `ExecutionRecord` guarda estado, horários, saídas e a cópia da configuração ([worker](worker.md)).
+- **Sem limpeza:** se o `build_pipeline` ou a execução falharem, o diretório fica vazio ou incompleto. Desde 17/12/2026, uma falha na construção (por exemplo, um `class_names` errado) sempre deixa o diretório vazio, porque o modelo é aberto depois do `Execution.start`.
+- **O modelo é aberto a cada execução**, uma vez por etapa de detecção, e todos os componentes são criados antes de executar: N detectores = N modelos na memória ao mesmo tempo. O limite de 20 etapas mitiga parcialmente, mas **não garante** que o Worker 2 tenha memória para qualquer combinação de componentes. Cache e gerenciamento de recursos estão fora do escopo.
+- **O histórico depende do catálogo atual:** a cópia em cada `ExecutionRecord` é revalidada contra as specs de hoje. Remover um tipo, renomear um campo ou acrescentar um campo obrigatório deixa ilegíveis todas as execuções passadas que o usam. Até existir versionamento, specs só mudam de forma compatível.
+- **Registros antigos** (com `config` ou `pipeline_config`) não validam mais. Efeitos e o recadastro pelo `PUT` estão no [ADR 025](../adr/025-declarative-pipeline-definitions.md#consequências-e-limitações).
+- **Caminhos recebidos de fora** (`model_path` e a imagem do evento) não são restringidos: o Worker 2 abre qualquer arquivo que consiga ler. Antes de permitir acesso não confiável, é preciso restringi-los a pastas configuradas. Os caminhos de saída são seguros.
+- **Sem entradas fixas** (por exemplo, o prompt do VQA): o pipeline de texto ainda não pode ser cadastrado.
+- **Specs sem versão.**
 
-## Testes (verificados em 10/12/2026)
+## Testes (verificados em 17/12/2026)
 
-| Arquivo | Testes | O que cobre |
-|---|---:|---|
-| `tests/unit/execution/test_execution.py` | 15 | layout do diretório; id novo a cada execução; diretório existente recusado; `shop_id`/`sensor_id` inválidos como caminho (5); `execution_id` inválido (5); `output_root` como texto recusado; modelo estrito e imutável |
-| `tests/unit/execution/test_pipeline_builder.py` | 7 | `sensor_data` e entradas fixas como `inputs`; saídas diferentes por execução; evento de outro pipeline; `sensor_data` de tipo errado; etapas que ignoram o `sensor_data`; argumento que não é `Execution`; builder sem `create_steps` |
-| `tests/integration/workflow_runner/test_execution_flow.py` | 3 | fluxo completo com `FakeDetector`; duas execuções sem sobrescrita; cada sensor com a própria imagem |
+| Arquivo | O que cobre |
+|---|---|
+| `tests/unit/execution/test_execution.py` | layout do diretório; id novo a cada execução; diretório existente recusado; identificadores inválidos como caminho; modelo estrito e imutável |
+| `tests/unit/repositories/test_pipeline_record.py` | definições válidas, inclusive em ordem invertida; cada recusa do validador; dependências deduzidas; ida e volta pelo JSON |
+| `tests/unit/pipelines/test_component_specs.py` | discriminação por `type`; padrões gravados; configurações inválidas |
+| `tests/unit/pipeline/test_graph.py` | duplicados, dependências desconhecidas e ciclos |
+| `tests/unit/worker/test_pipeline_factory.py` | sincronia entre specs e fábricas; portas iguais às dos componentes reais; configuração do YOLO; nomes e caminhos das saídas; `depends_on`; id errado; fábrica ausente; fábricas substituíveis |
+| `tests/integration/workflow_runner/test_execution_flow.py` | 5 pipelines cadastrados pela API e executados com detector simulado: só detecção, detecção + contagem, células, duas contagens, dois detectores com limiares diferentes; ordem invertida; duas execuções sem sobrescrita |

@@ -1,11 +1,15 @@
 """Define a pipeline and validate the structure of its steps."""
 
-from collections import Counter
 from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, InstanceOf, model_validator
 
 from mlops_workflows.artifacts.interface import ArtifactReference
+from mlops_workflows.pipeline.graph import (
+    find_cycle,
+    find_duplicates,
+    find_unknown_dependencies,
+)
 from mlops_workflows.pipeline.step import Step
 
 
@@ -47,20 +51,13 @@ class Pipeline(BaseModel):
         return {step.step_name: step.depends_on for step in self.steps}
 
     def _reject_duplicate_names(self) -> None:
-        counts = Counter(step.step_name for step in self.steps)
-        duplicated = [name for name, count in counts.items() if count > 1]
+        duplicated = find_duplicates(step.step_name for step in self.steps)
 
         if duplicated:
             raise ValueError(f"Duplicated step names: {', '.join(duplicated)}.")
 
     def _reject_unknown_dependencies(self) -> None:
-        names = {step.step_name for step in self.steps}
-        unknown = [
-            f"{step.step_name} -> {dependency}"
-            for step in self.steps
-            for dependency in step.depends_on
-            if dependency not in names
-        ]
+        unknown = find_unknown_dependencies(self._dependencies())
 
         if unknown:
             raise ValueError(
@@ -68,27 +65,10 @@ class Pipeline(BaseModel):
             )
 
     def _reject_cycles(self) -> None:
-        dependencies = self._dependencies()
-        completed: set[str] = set()
+        cycle = find_cycle(self._dependencies())
 
-        def find_cycle(name: str, path: list[str]) -> list[str] | None:
-            if name in path:
-                return [*path[path.index(name) :], name]
-            if name in completed:
-                return None
-
-            for dependency in dependencies[name]:
-                cycle = find_cycle(dependency, [*path, name])
-                if cycle:
-                    return cycle
-
-            completed.add(name)
-            return None
-
-        for name in dependencies:
-            cycle = find_cycle(name, [])
-            if cycle:
-                raise ValueError(f"Circular dependency: {' -> '.join(cycle)}.")
+        if cycle:
+            raise ValueError(f"Circular dependency: {' -> '.join(cycle)}.")
 
     def _ancestors(self, name: str) -> set[str]:
         """Return every step that ``name`` depends on, directly or not."""

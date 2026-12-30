@@ -1,8 +1,4 @@
-"""Store pipelines and executions in MongoDB.
-
-Documents are the records' own JSON (dates as ISO strings), with the
-identifier as ``_id``. Records are read back with ``model_validate_json``,
-so the strict models validate them exactly as they validate API bodies.
+"""Store execution records in MongoDB (the ``executions`` collection).
 
 Status changes are conditional updates: the filter names the statuses the
 change is allowed from, and MongoDB applies it atomically. ``try_start`` is
@@ -14,6 +10,7 @@ import json
 from pymongo.collection import Collection
 from pymongo.errors import DuplicateKeyError
 
+from api.common import from_document, to_document
 from mlops_workflows.artifacts.interface import ArtifactReference
 from mlops_workflows.artifacts.reference_serialization import SerializedReference
 from mlops_workflows.repositories.execution_record import (
@@ -25,56 +22,6 @@ from mlops_workflows.repositories.execution_repository import (
     ExecutionNotFoundError,
     ExecutionRepository,
 )
-from mlops_workflows.repositories.pipeline_record import PipelineRecord
-from mlops_workflows.repositories.pipeline_repository import (
-    PipelineNotFoundError,
-    PipelineRepository,
-)
-
-
-def to_document(record, identifier: str) -> dict:
-    """Return the record's JSON as a document keyed by ``_id``."""
-    return {"_id": identifier, **json.loads(record.model_dump_json())}
-
-
-def from_document(model, document: dict):
-    """Validate a stored document as the strict model it came from."""
-    document = {key: value for key, value in document.items() if key != "_id"}
-    return model.model_validate_json(json.dumps(document))
-
-
-class MongoPipelineRepository(PipelineRepository):
-    """Keep one document per pipeline in the ``pipelines`` collection."""
-
-    def __init__(self, collection: Collection):
-        self.collection = collection
-
-    def create(self, record: PipelineRecord) -> None:
-        try:
-            self.collection.insert_one(to_document(record, record.pipeline_id))
-        except DuplicateKeyError:
-            raise FileExistsError(
-                f"Pipeline already exists: {record.pipeline_id}"
-            ) from None
-
-    def get(self, pipeline_id: str) -> PipelineRecord:
-        document = self.collection.find_one({"_id": pipeline_id})
-        if document is None:
-            raise PipelineNotFoundError(f"Pipeline not found: {pipeline_id}")
-        return from_document(PipelineRecord, document)
-
-    def list(self) -> tuple[PipelineRecord, ...]:
-        return tuple(
-            from_document(PipelineRecord, document)
-            for document in self.collection.find().sort("_id")
-        )
-
-    def update(self, record: PipelineRecord) -> None:
-        result = self.collection.replace_one(
-            {"_id": record.pipeline_id}, to_document(record, record.pipeline_id)
-        )
-        if result.matched_count == 0:
-            raise PipelineNotFoundError(f"Pipeline not found: {record.pipeline_id}")
 
 
 class MongoExecutionRepository(ExecutionRepository):

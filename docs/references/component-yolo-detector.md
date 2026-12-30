@@ -34,7 +34,9 @@ O usuário relatou a refatoração de um detector inicialmente restrito a RBC/WB
 
 ## Configuração
 
-`YoloDetectorConfig` (Pydantic):
+`YoloDetectorConfig` (Pydantic). Desde 17/12/2026 ([ADR 025](../adr/025-declarative-pipeline-definitions.md)), ele fica em `components/object_detection/detectors/yolo_detector_config.py`, sem OpenCV nem ONNX, e é reexportado por `yolo_detector.py`, então os imports antigos continuam valendo. Ele passou a `strict=True` e `extra="forbid"`: um campo desconhecido (como `confidence_treshold`) é recusado, em vez de ser ignorado com o padrão valendo, e textos não viram números. Inteiros continuam aceitos nos limiares (`1` vira `1.0`). Todos os usos (testes, `examples/` e `experiments/e2e/build_report.py`) foram conferidos, e as suítes, inclusive a do `experiments/e2e` com o modelo real, passaram.
+
+No catálogo de componentes, a mesma configuração forma o tipo `yolo_object_detection` ([definição e execuções](execution.md#catálogo-de-componentes)).
 
 - `model_path`: caminho do modelo `.onnx`.
 - `class_names`: nomes opcionais. **Desde 15/12/2026 ([ADR 023](../adr/023-yolo-class-names-checked-against-metadata.md)):**

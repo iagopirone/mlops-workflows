@@ -13,7 +13,7 @@ from mlops_workflows.repositories.execution_repository import (
 )
 from mlops_workflows.workflow_runner.workflow_runner import WorkflowRunner
 from worker.outcome import Outcome
-from worker.pipeline_factory import BuilderFactory, create_builder
+from worker.pipeline_factory import PipelineFactory, build_pipeline
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +33,7 @@ class ExecutionHandler:
 
     The execution keeps the message's identifier: the record and the output
     directory use the same ``execution_id``. The pipeline is built from the
-    configuration copied into the record when the execution was requested.
+    definition copied into the record when the execution was requested.
     The result is the record itself; nothing else is published.
     """
 
@@ -42,12 +42,12 @@ class ExecutionHandler:
         self,
         executions: InstanceOf[ExecutionRepository],
         output_root: InstanceOf[Path],
-        builder_factory: BuilderFactory = create_builder,
+        pipeline_factory: PipelineFactory = build_pipeline,
         runner: InstanceOf[WorkflowRunner] | None = None,
     ):
         self.executions = executions
         self.output_root = output_root
-        self.builder_factory = builder_factory
+        self.pipeline_factory = pipeline_factory
         self.runner = runner or WorkflowRunner()
 
     def handle_message(self, body: bytes) -> Outcome:
@@ -91,9 +91,8 @@ class ExecutionHandler:
         """Build and run the pipeline; return the references it wrote."""
         record = self.executions.get(execution_id)
         event = record.event.to_event()
-        builder = self.builder_factory(event.pipeline_id, record.pipeline_config)
         execution = Execution.start(event, self.output_root, execution_id=execution_id)
-        pipeline = builder.build(execution)
+        pipeline = self.pipeline_factory(record.pipeline, execution)
         self.runner.run(pipeline)
         return tuple(
             reference for step in pipeline.steps for reference in step.output_artifacts

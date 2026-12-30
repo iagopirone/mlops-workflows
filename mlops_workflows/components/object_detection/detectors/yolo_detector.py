@@ -6,19 +6,14 @@ from pathlib import Path
 import cv2
 import numpy as np
 import onnxruntime as ort
-from pydantic import BaseModel, Field
 
 from mlops_workflows.artifacts.detection.detection import Detection
+from mlops_workflows.components.object_detection.detectors.yolo_detector_config import (
+    YoloDetectorConfig,
+)
 from mlops_workflows.components.object_detection.object_detector import ObjectDetector
 
-
-class YoloDetectorConfig(BaseModel):
-    """Define the settings used by the YOLO detector."""
-
-    model_path: str = Field(min_length=1)
-    class_names: list[str] | None = Field(default=None, min_length=1)
-    confidence_threshold: float = Field(default=0.25, ge=0.0, le=1.0)
-    iou_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
+__all__ = ["YoloDetector", "YoloDetectorConfig"]
 
 
 class YoloDetector(ObjectDetector):

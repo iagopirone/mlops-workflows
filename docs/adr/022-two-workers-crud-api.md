@@ -95,3 +95,23 @@ Decisões do usuário depois da revisão da branch:
 2. **Mapas sincronizados por teste:** `PIPELINE_SETTINGS` (API) e `FACTORIES` (Worker 2) continuam separados, para a API não depender do código que cria o detector. Um teste confere que as chaves coincidem.
 3. **Mantidos, como limitações registradas na [API](../references/api.md#limitações) e no [worker](../references/worker.md#limitações):** qualquer `ValueError` → 409; o `PreparationHandler` depende da classe concreta `HttpPipelineRepository`; a API importa o `onnxruntime` pela cadeia do `YoloDetectorConfig`.
 4. O `BloodCellsSettings` sem `strict=True` é anterior à branch e não foi alterado.
+
+## Atualização de 16/12/2026 (ADR 024)
+
+O [ADR 024](024-separate-pipeline-and-execution-apis.md) dividiu a API deste ADR em dois serviços: a **Pipeline API** (`python -m api.pipelines`, 8001, coleção `pipelines`) e a **Execution API** (`python -m api.executions`, 8002, coleção `executions`).
+
+- Os itens 4 e 6 continuam valendo **por serviço**: os endpoints, os corpos, o `PATCH` condicional e o mapeamento HTTP → exceções são os mesmos.
+- O Worker 1 usa as duas APIs, e o Worker 2 só a Execution API.
+- O `--api-url` deu lugar a `--pipeline-api-url` e `--execution-api-url`.
+- `api/app.py`, `api/mongo.py` e `api/__main__.py` foram removidos.
+
+O restante deste ADR não mudou.
+
+## Atualização de 17/12/2026 (ADR 025)
+
+- **O cadastro mudou de formato:** o `PipelineRecord` perdeu o `config` e ganhou `steps`, a definição declarativa do pipeline, validada inteira antes de gravar.
+- **A cópia na execução mudou:** o `ExecutionRecord.pipeline_config: dict` virou `pipeline: PipelineRecord`, a cópia inteira da definição. O registro recusa um `pipeline_id` do evento diferente do da cópia.
+- **O builder não vem mais de `create_builder`:** `PIPELINE_SETTINGS`, `create_builder` e o `BloodCellsPipelineBuilder` foram removidos. O Worker 2 usa `build_pipeline` com fábricas por **tipo de componente**, e a sincronia entre os dois mapas agora é entre as specs dos componentes e as fábricas.
+- Os dois workers, as filas, a tabela de `Outcome` e o princípio "o Worker 2 só lê a cópia" não mudaram.
+
+Veja o [ADR 025](025-declarative-pipeline-definitions.md).

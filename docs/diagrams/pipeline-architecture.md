@@ -36,7 +36,7 @@ flowchart LR
 - A seta vai da dependência para a etapa que depende dela: `visualize` e `count` têm `depends_on=("detect",)`.
 - **Todas as etapas pertencem a `pipeline.steps`.** Não existe campo `finalization` nem uma etapa especial de finalização.
 - `visualize` e `count` são **etapas terminais**: nenhuma etapa depende delas. Um pipeline pode ter uma ou várias, sem marcação.
-- Este é o pipeline de `tests/unit/pipeline/test_example_pipeline.py`, que só é construído e validado. O mesmo fluxo é executado pelo `WorkflowRunner` em `tests/integration/workflow_runner/test_detection_flow.py`, com componentes reais e o `FakeDetector`. Nenhum modelo real é usado.
+- Este é o pipeline `blood-cells` de `tests/integration/workflow_runner/test_execution_flow.py`, cadastrado como definição declarativa e construído pelo `build_pipeline`; o `test_example_pipeline.py`, que o montava à mão, foi removido em 17/12/2026. O mesmo fluxo é executado pelo `WorkflowRunner` em `tests/integration/workflow_runner/test_detection_flow.py`, com componentes reais e o `FakeDetector`. Nenhum modelo real é usado.
 
 ## Estrutura e responsabilidades
 
@@ -79,12 +79,15 @@ classDiagram
         output_dir: str
         start(event, output_root)$ Execution
     }
-    class PipelineBuilder {
-        <<abstract>>
+    class PipelineRecord {
+        <<BaseModel strict frozen>>
         pipeline_id: str
-        fixed_inputs: tuple
-        create_steps(execution) tuple[Step, ...]
-        build(execution) Pipeline
+        steps: tuple[StepDefinition, ...]
+        active: bool
+    }
+    class build_pipeline {
+        <<function>>
+        build_pipeline(definition, execution, factories) Pipeline
     }
     class StepExecutionError {
         <<RuntimeError>>
@@ -95,8 +98,9 @@ classDiagram
     WorkflowRunner ..> Pipeline : lê as etapas
     WorkflowRunner ..> Step : execute()
     WorkflowRunner ..> StepExecutionError : levanta na 1ª falha
-    PipelineBuilder ..> Execution : lê event e output_dir
-    PipelineBuilder ..> Pipeline : build() por execução
+    build_pipeline ..> PipelineRecord : lê a cópia da definição
+    build_pipeline ..> Execution : lê event e output_dir
+    build_pipeline ..> Pipeline : monta por execução
 ```
 
 | Elemento | Responsabilidade | Situação |
@@ -105,11 +109,12 @@ classDiagram
 | `Step` | Uso de um componente, com dependências por nome e entradas conferidas na criação. As saídas vêm do componente. `execute()` chama `prepare()` e `execute()` do componente e confere o retorno contra a declaração | Verificado |
 | `Component` | Declara `input_types` e `output_artifacts`; materializa no `prepare()` e desmaterializa no `execute()`; assinaturas inalteradas ([ADR 017](../adr/017-declared-component-contract.md)) | Verificado |
 | `Execution` | Uma execução: id, evento e diretório exclusivo `<raiz>/<shop>/<sensor>/<execution_id>` ([ADR 019](../adr/019-pipeline-definition-and-execution.md)) | Verificado |
-| `PipelineBuilder` | Definição reutilizável; monta o `Pipeline` de cada execução com o `sensor_data` do evento como entrada | Verificado (só com builders de teste) |
+| `PipelineRecord` | Definição declarativa: etapas, componentes tipados e conexões por nome; valida o grafo e os tipos sem abrir modelos ([ADR 025](../adr/025-declarative-pipeline-definitions.md)) | Verificado (17/12/2026) |
+| `build_pipeline` | Monta o `Pipeline` de cada execução a partir da definição, com uma fábrica por tipo de componente e o `sensor_data` do evento como entrada; substitui o `PipelineBuilder`, removido em 17/12/2026 | Verificado, inclusive com o YOLO real |
 | `WorkflowRunner` | Seleciona as etapas não iniciadas com dependências concluídas, na ordem de declaração; executa uma por vez; para na primeira falha; confere que **todas** as etapas concluíram | Verificado |
 | `StepExecutionError` | Nomeia a etapa que falhou; a exceção original fica em `__cause__` | Verificado |
 
-Não existem mais `StepSelector`, `InvalidExecutionStateError` nem `ComponentExecutor`. O `PipelineSelector` foi removido em 11/12/2026; quem chama o runner é o worker de execução ([dois workers](two-workers-architecture.md)). O `Event` está em `mlops_workflows/event/` desde 07/12/2026 ([evento de entrada](../references/event.md)) e, desde 10/12/2026, chega à primeira etapa pelo `PipelineBuilder` ([definição e execução](../references/execution.md)).
+Não existem mais `StepSelector`, `InvalidExecutionStateError` nem `ComponentExecutor`. O `PipelineSelector` foi removido em 11/12/2026; quem chama o runner é o worker de execução ([dois workers](two-workers-architecture.md)). O `Event` está em `mlops_workflows/event/` desde 07/12/2026 ([evento de entrada](../references/event.md)) e, desde 10/12/2026, chega à primeira etapa pelo `PipelineBuilder`, substituído pelo `build_pipeline` em 17/12/2026 ([definição e execução](../references/execution.md)).
 
 ## Execução do exemplo
 

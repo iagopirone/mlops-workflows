@@ -13,8 +13,11 @@ the handlers turn into an ``Outcome``:
 - connection errors, timeouts and 5xx → ``httpx`` errors, which are not
   any of the above and therefore end in a retry when nothing ran yet.
 
-The ``httpx.Client`` is injected with its ``base_url`` and timeout; tests
-pass the API's ``TestClient``, which is an ``httpx.Client``.
+Each repository receives the ``httpx.Client`` of its own service, with its
+``base_url`` and timeout (ADR 024): ``HttpPipelineRepository`` the Pipeline
+API's, ``HttpExecutionRepository`` the Execution API's. The addresses are
+wired in the workers' entry points, not here. Tests pass each API's
+``TestClient``, which is an ``httpx.Client``.
 """
 
 from urllib.parse import quote

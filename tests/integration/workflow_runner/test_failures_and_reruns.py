@@ -37,7 +37,12 @@ def read_files(directory, names) -> dict[str, bytes]:
 def test_failure_in_one_branch_stops_the_sibling(
     tmp_path, monkeypatch, build_detection_pipeline
 ):
-    """Do not start ``count`` after ``visualize`` fails; keep the detections."""
+    """Do not start ``count`` after ``visualize`` fails; keep the detections.
+
+    One thread makes ``count`` wait for ``visualize``. With more threads the
+    two branches run together, and ``count`` may already be running when
+    ``visualize`` fails (ADR 026; covered by the unit tests).
+    """
     (tmp_path / "annotated.png").mkdir()
     pipeline = build_detection_pipeline(tmp_path)
     started: list[str] = []
@@ -50,7 +55,7 @@ def test_failure_in_one_branch_stops_the_sibling(
     monkeypatch.setattr(Step, "execute", recorded)
 
     with pytest.raises(StepExecutionError) as error:
-        WorkflowRunner().run(pipeline)
+        WorkflowRunner(max_workers=1).run(pipeline)
 
     assert error.value.step_name == "visualize"
     assert isinstance(error.value.__cause__, OSError)
