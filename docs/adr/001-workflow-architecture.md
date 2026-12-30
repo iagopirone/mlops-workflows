@@ -482,3 +482,16 @@ O texto original acima, incluindo os diagramas e as notas anteriores, continua s
 ## Nota de 10/12/2026: definição × execução (ADR 019)
 
 O `PipelineRepository.get_by_id()` passou a devolver um `PipelineBuilder`, ou seja, a definição reutilizável, e não mais um `Pipeline`. Cada `Execution` tem diretório próprio, e o builder monta o `Pipeline` dela com o `sensor_data` do `Event` como entrada. Veja o [ADR 019](019-pipeline-definition-and-execution.md). O `PipelineSelector` continua como esqueleto.
+
+## Nota de 11/12/2026: worker (ADR 021)
+
+O esqueleto `PipelineSelector` foi removido: o `ExecutionHandler` do worker consulta o `PipelineRepository` pelo `pipeline_id` do evento e executa o pipeline com o `WorkflowRunner`. A coordenação remota da seção 4 passa a ser feita pelo RabbitMQ. Veja o [ADR 021](021-worker-rabbitmq.md).
+
+## Nota de 14/12/2026: dois workers e API (ADR 022)
+
+O papel do antigo `PipelineSelector` ficou dividido em dois:
+
+- o **Worker 1** recebe o `Event` e consulta o cadastro do pipeline;
+- o **Worker 2** monta o pipeline com o `PipelineBuilder` e o executa com o `WorkflowRunner`.
+
+O `PipelineRepository` passou a guardar o cadastro (parâmetros), acessado só pela API REST sobre MongoDB. Veja o [ADR 022](022-two-workers-crud-api.md) e o [diagrama](../diagrams/two-workers-architecture.md).

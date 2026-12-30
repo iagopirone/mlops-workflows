@@ -26,15 +26,124 @@ sources:
 - **`tests/integration/`:** artefatos com arquivos reais (`tmp_path`) e componentes encadeados.
 - **Teste com ONNX real:** pulado se `DETECTION_MODEL_PATH` e `DETECTION_IMAGE_PATH` não estiverem definidas.
 - **Marcador `real_model` (04/12/2026, decisão do usuário):** registrado em `pyproject.toml` e aplicado aos testes que usam um modelo real (o do detector, em `tests/integration/components/object_detection/`, e o do fluxo pelo runner, `tests/integration/workflow_runner/test_real_detection_flow.py`). Eles continuam opcionais, em CPU e sem downloads. `-m real_model` roda só esses testes; `-m "not real_model"` os exclui.
+- **Marcadores de serviços reais:**
+  - `real_broker` (11/12/2026, RabbitMQ, `RABBITMQ_URL`);
+  - `real_mongo` (14/12/2026, MongoDB, `MONGODB_URL`).
+
+  São pulados sem a variável e só verificam a presença dela pelo nome. Comandos no [worker](worker.md#comandos) e na [API](api.md#testes).
+- **Extras obrigatórios para os testes de API e workers:** `uv sync --extra worker --extra api`. Sem eles, esses testes são **pulados em silêncio** pelo `importorskip` (fastapi, httpx, pika, pymongo), e a suíte continua verde. Confira os `SKIPPED` no `-rs`.
 - **Critério unidade × integração (04/12/2026):** vale o que a asserção verifica, não o uso de `tmp_path`. É **integração** quando depende da colaboração real com outro elemento (o formato efetivamente gravado ou lido no disco, inclusive erros reais do sistema ou do decodificador; dois ou mais componentes ou camadas; um runtime de modelo real). É **unidade** quando verifica uma regra da própria classe, com o recurso simulado ou usado só como preparação. Um componente isolado com arquivos em disco e modelo simulado continua unitário. Detalhes e análise individual no [plano](../plans/2026-12-04-plan-integration-tests.md#4-critério-de-classificação-r1).
 - **Fluxos pelo `WorkflowRunner`:** `tests/integration/workflow_runner/conftest.py` expõe como fixtures o `FakeDetector`, o salvamento da imagem e o construtor do pipeline `detect → (visualize, count)`.
 - **Artefatos (19/11/2026, decisão do usuário):** os testes espelham a separação do código. Para cada `<tipo>`, há `test_<tipo>_content.py` (validação de `data` e `dematerialize()`) e `test_<tipo>_reference.py` (validação da referência e `materialize()`), em `tests/unit/artifacts/<tipo>/` e, quando há arquivo real, em `tests/integration/artifacts/<tipo>/`. Desde a reclassificação R1 (04/12/2026), os testes que verificam o arquivo gravado ou lido de detecção, texto, contagem e relatório ficam em `tests/integration/artifacts/`, como os de imagem e vídeo já ficavam. Testes de ida e volta (`dematerialize` → `materialize`) ficam no arquivo de **reference**. Modelos com arquivo próprio também têm teste próprio: `detection/test_detection.py` (`Detection`) e `report/test_execution_report.py` (`ExecutionReport`).
 - **Dados de exemplo compartilhados:** quando dois arquivos precisam dos mesmos objetos de exemplo, eles ficam no `conftest.py` do menor escopo comum aos dois e são expostos como fixtures (sem `__init__.py`, os testes não importam módulos irmãos). Nenhuma fixture compartilhada é `autouse`. Exemplos:
   - `tests/conftest.py` (desde a reclassificação de 04/12/2026; antes em `tests/unit/artifacts/report/conftest.py`): `make_run`, `make_evaluation` e `make_report` (fábricas que devolvem objetos válidos e aceitam só os campos que o teste muda), `yolo_model`, `qwen_model`, `passed_checks` e `sha256`, usados pelos testes de unidade e de integração do relatório, e `detections`, usada pelos dois arquivos `test_detection_content.py`;
-  - `tests/integration/workflow_runner/conftest.py`: o pipeline de detecção dos testes do runner.
+  - `tests/integration/workflow_runner/conftest.py`: o pipeline de detecção dos testes do runner;
+  - `tests/conftest.py` (14/12/2026; desde 16/12/2026, `local_apis`): **as duas APIs em processo**, cada uma com o seu `TestClient` (que é um `httpx.Client`) e o seu `base_url` (`http://pipeline-api`, `http://execution-api`). Elas rodam sobre o `InMemoryPipelineRepository` de teste e o `JsonFileExecutionRepository`. O fixture expõe `pipeline_client`, `execution_client`, `pipelines` e `executions` e é usado pelos testes de `api/` e `worker/`. Um repositório apontado para o serviço errado recebe 404.
 - **Configuração:** `pyproject.toml` define `testpaths = ["tests"]` e `--import-mode=importlib`; não há `__init__.py` nos testes.
 - **`tests/unit/scripts/`** (18/11/2026): testes do validador `scripts/okf_lint.py`. Um deles (`test_real_docs_bundle_is_valid`) valida o `docs/` real, então **uma documentação quebrada (link, índice ou frontmatter) faz a suíte falhar**.
 - **Regra:** nunca carregar o MIRAGE em testes automatizados. Um teste real futuro deverá ser pulado quando não estiver configurado, como o do ONNX.
+
+## Resultados verificados em 17/12/2026 (pipelines declarativos, ADR 025)
+
+Branch `feature/pipelines-declarativos`, sem commit. Comandos canônicos do ambiente local, com autorização para os modelos e serviços reais.
+
+| Comando | Resultado |
+|---|---|
+| Suíte principal com `DETECTION_MODEL_PATH` e `DETECTION_IMAGE_PATH` | **734 passed, 9 skipped** (antes 657 + 12). Pulados: 5 `real_mongo`, 4 `real_broker` |
+| `-m "real_mongo or real_broker"` com o `mongo:8` e o RabbitMQ 4.4.1 | **9 passed** |
+| Experimentos | 332 passed, 1 skipped (inalterado) |
+| `experiments/e2e/tests` com `E2E_ALLOW_REAL_MODELS=1` e o YOLO real | **107 passed** |
+| Ruff `check --no-fix` e `format --check` (`mlops_workflows tests scripts examples docs api worker` e `experiments`) | OK |
+
+- **Novos:**
+  - `tests/unit/repositories/test_pipeline_record.py`;
+  - `tests/unit/pipelines/test_component_specs.py`;
+  - `tests/unit/components/object_detection/detectors/test_yolo_detector_config.py`;
+  - `tests/unit/pipeline/test_graph.py`;
+  - o teste de importação leve em `tests/unit/api/test_pipeline_app.py`.
+- **Reescritos:**
+  - `tests/unit/worker/test_pipeline_factory.py`;
+  - `tests/unit/api/test_pipeline_app.py`;
+  - `tests/integration/workflow_runner/test_execution_flow.py`, com 5 pipelines cadastrados pela API: só detecção, detecção + contagem, células, duas contagens e dois detectores.
+- **Removidos:** `tests/unit/execution/test_pipeline_builder.py` e `tests/unit/pipelines/test_blood_cells.py`, junto com o código. O teste de equivalência entre `build_pipeline` e o builder antigo passou antes da remoção.
+- **Construtores compartilhados** em `tests/conftest.py`: `pipeline_record(detector=None, **changes)` e `execution_record(**changes)`, com as fixtures `make_pipeline_record` e `make_execution_record`. Os registros são montados por JSON (`model_validate_json`), porque o modo estrito recusa listas onde se esperam tuplas.
+- Os testes existentes de `tests/unit/pipeline/` passaram sem alteração depois da extração para `graph.py`.
+- **Depois da revisão crítica (mesmo dia):** **741 passed, 12 skipped** na suíte canônica, sem modelos nem serviços reais, e Ruff com `api` e `worker` OK. São 10 testes novos:
+  - 3 do limite de etapas em `test_pipeline_record.py`: 20 aceitas, 21 recusadas e a cadeia de 1200 recusada pelo tamanho;
+  - 2 do 422 em `test_pipeline_app.py`: 21 e 1200 etapas, nunca 500;
+  - 5 do Worker 1 em `test_preparation_handler.py`: um 422 e uma resposta inválida vão para o `DEAD_LETTER`, e os erros 500, 502 e 503 ficam em `RETRY`.
+
+  O teste `test_the_execution_api_needs_no_pipeline_settings` foi renomeado para `test_the_execution_api_depends_only_on_the_execution_repository`, com a mesma conferência, e um parâmetro de fixture sem uso foi removido. Os testes com modelos e serviços reais não foram repetidos, porque as mudanças não os afetam.
+- **Auditoria de testes (mesmo dia, aprovada pelo usuário):** **744 passed, 14 skipped** na suíte canônica, Ruff OK, e `real_mongo` **7 passed** com o `mongo:8`.
+  - **Regressão escrita antes da correção:** com o simulador `UnreadableExecutionRepository` (fixture `unreadable_execution_api` em `tests/conftest.py`), que troca o status sem ler o registro, como o Mongo, e só valida na leitura. Os 4 testes falharam antes da correção e passaram depois:
+    - `test_an_unreadable_execution_is_not_changed`, para as 3 transições;
+    - `test_an_unreadable_execution_is_dead_lettered_without_starting`, no Worker 2.
+  - **`real_mongo`:**
+    - `test_an_old_pipeline_document_is_refused_until_replaced_by_put`: 422 no `GET` e na lista, recuperado pelo `PUT`;
+    - `test_an_old_execution_document_is_never_started`: 422 no `PATCH`, e o documento continua `queued`.
+  - **`tests/unit/repositories/test_execution_record.py`:** o `sensor_data` de texto é recusado por uma definição que lê imagem.
+  - **Removido:** o `tests/unit/pipeline/test_example_pipeline.py`. O grafo dele já é cadastrado, construído e executado em `test_execution_flow.py`.
+
+## Resultados verificados em 16/12/2026 (Pipeline API e Execution API, ADR 024)
+
+Branch `feature/separa-apis`, sem commit. Comandos canônicos do ambiente local.
+
+| Comando | Resultado |
+|---|---|
+| Suíte principal | **657 passed, 12 skipped** (antes 645 + 12). Pulados: 5 `real_mongo`, 4 `real_broker`, 3 `real_model` |
+| Experimentos | 332 passed, 1 skipped (inalterado) |
+| Ruff `check --no-fix` e `format --check` (`mlops_workflows tests scripts examples docs api worker`) | OK |
+| `-m "real_mongo or real_broker"` (contêineres `mongo:8` e RabbitMQ de 15/12/2026, autorizado, fora do sandbox) | **9 passed** (5 `real_mongo`, 4 `real_broker`), inclusive o fluxo pelas duas filas reais com o `local_apis` |
+| `-m "real_model or real_mongo or real_broker"` com o `best.onnx`, o Mongo e o RabbitMQ (repetido depois do Compose) | **12 passed** (3 `real_model`, 5 `real_mongo`, 4 `real_broker`) |
+| `docker compose config` (Compose 2.26.1, pacote Debian) | Válido |
+| Teste manual (processos locais e Docker Compose, YOLO real) | `succeeded` nos dois, 17 detecções; `detections.json` idêntico ([ADR 024](../adr/024-separate-pipeline-and-execution-apis.md#verificação-16122026)) |
+
+Arquivos de teste:
+
+- **substituído:** `tests/unit/api/test_app.py`, dividido em `test_pipeline_app.py` (10 casos) e `test_execution_app.py` (13 casos). Os casos antigos estão nos dois, e entraram três novos: cada serviço sem as rotas do outro (um em cada arquivo) e a Execution API criada só com o repositório de execuções;
+- **novos:** `tests/unit/api/test_service_arguments.py` (3), `tests/unit/worker/test_entry_points.py` (5) e `test_each_repository_needs_its_own_service`, em `test_api_client.py`;
+- **adaptados ao `local_apis`:** `test_api_client.py`, `test_preparation_handler.py`, `test_two_workers_flow.py` e `test_real_broker.py`. Em `test_mongo_repositories.py`, só as importações mudaram.
+
+## Resultados verificados em 15/12/2026 (antes do commit)
+
+Depois dos endpoints `def`, do teste dos mapas e do teste do Worker 2 com `class_names` errado.
+
+| Comando | Resultado |
+|---|---|
+| Suíte principal | **645 passed, 12 skipped** (+2: `test_the_api_accepts_only_pipelines_the_worker_can_build`, `test_class_names_out_of_metadata_order_fail_the_execution`) |
+| `-m real_mongo` (MongoDB `mongo:8`) | **5 passed** |
+| `-m real_broker` (RabbitMQ 4.4.1) | **4 passed** |
+| `-m real_model` (`best.onnx`) | **3 passed** |
+| Experimentos | 332 passed, 1 skipped |
+| Ruff `check --no-fix` e `format --check` (com `worker` e `api`) | OK |
+| Teste manual repetido (API real sobre o MongoDB, dois workers, YOLO real) | `failed` com a mensagem do ADR 023; `succeeded` com 17 detecções; `PATCH` inválido → 422 |
+
+## Resultados verificados em 15/12/2026 (`class_names`, ADR 023)
+
+Mesma branch, sem commit. Comandos canônicos do ambiente local.
+
+| Comando | Resultado |
+|---|---|
+| Suíte principal | **643 passed, 12 skipped** (antes 634 + 11). +9 unitários do detector; +1 `real_model`, pulado sem o ONNX |
+| `-m real_model` com o `best.onnx` real (autorizado) | **3 passed**, inclusive o novo `test_real_model_checks_configured_class_names` |
+| Experimentos | 332 passed, 1 skipped (inalterado) |
+| Ruff `check --no-fix` e `format --check` (`mlops_workflows tests scripts examples docs worker api`) | OK |
+
+Os três dublês de sessão ONNX que não tinham `get_modelmeta` ganharam metadados vazios, porque o detector passou a ler os metadados em todo carregamento.
+
+## Resultados verificados em 14/12/2026 (dois workers e API, ADR 022)
+
+Branch `feature/dois-workers-api`, sem commit. Comandos canônicos do ambiente local.
+
+| Comando | Resultado |
+|---|---|
+| Suíte principal | **634 passed, 11 skipped** (antes 596 + 3). Pulados: 5 `real_mongo`, 4 `real_broker`, 2 `real_model` |
+| Experimentos | 332 passed, 1 skipped (inalterado) |
+| `-m real_broker` com o RabbitMQ 4.4.1 e `RABBITMQ_URL` | **4 passed** |
+| `-m real_mongo` | **Atualizado em 15/12/2026: 5 passed** com o `mongo:8` em Docker (`MONGODB_URL=mongodb://localhost:27017 … -m real_mongo tests/integration/api`, fora do sandbox). Em 14/12/2026, não executado (sem MongoDB) |
+| Ruff `check --no-fix` e `format --check` (`mlops_workflows tests scripts examples docs worker api`) | OK |
+
+Novos: `tests/unit/api/test_app.py`, `tests/unit/worker/test_api_client.py`, `test_preparation_handler.py`, `test_pipeline_factory.py`, `tests/integration/worker/test_two_workers_flow.py` e `tests/integration/api/test_mongo_repositories.py`. Reescritos com a mesma intenção: `test_execution_handler.py`, `test_rabbitmq.py` e `test_real_broker.py`. Removidos com as classes: `test_in_memory_pipeline_repository.py` e `test_pipeline_catalog.py`.
 
 ## Resultados verificados em 10/12/2026 (itens 6, 8 e 7: ADRs 017–019)
 
@@ -263,6 +372,13 @@ A contagem por arquivo está em [status](status.md#resultados-de-testes-por-arqu
 | 18/11/2026 (noite, Qwen3-VL) | 287 | Suíte principal inalterada. Fora da suíte: +26 de `experiments/qwen3vl` |
 | 18/11/2026 (Fase 1 BCCD) | 292 | +5 do relatório (Qwen, avaliação). Fora da suíte: `experiments/mirage` 168 (+84, pareamento ótimo), `experiments/e2e` 105 (+19), `experiments/qwen3vl` 39 |
 | 23/11/2026 | 357 | +48 da contagem de classes: 24 do artefato `class_count`, 22 do `ClassCountingComponent`, 2 de integração. Fora da suíte: 332 (inalterado) |
+| 17/12/2026 (auditoria de testes) | 758 | +7: regressão da execução antiga presa em `running` (3 transições na API e 1 no Worker 2), 2 `real_mongo` (cadastro antigo recuperado pelo `PUT`, execução antiga que nunca sai de `queued`) e 1 do `sensor_data` no `ExecutionRecord`; −2 do `test_example_pipeline.py`, removido; 744 passed + 14 skipped |
+| 17/12/2026 (revisão do ADR 025) | 753 | +10: limite de etapas (3), 422 da API para definições grandes (2), saídas do Worker 1 para 422, resposta inválida e 5xx (5); 741 passed + 12 skipped sem modelos e serviços reais |
+| 17/12/2026 (ADR 025) | 743 | Pipelines declarativos: testes da definição, das specs, do grafo, do `YoloDetectorConfig`, da fábrica genérica e do fluxo com 5 pipelines; saíram os testes do `PipelineBuilder` e do `BloodCellsPipelineBuilder`; 734 passed + 9 skipped com o YOLO real |
+| 16/12/2026 (ADR 024) | 669 | Duas APIs: +1 caso em cada serviço (sem as rotas do outro), +1 da Execution API só com execuções, +3 de flags e variáveis das APIs, +5 das entradas dos workers e +1 do cliente apontado para o serviço errado; 657 passed + 12 skipped |
+| 15/12/2026 (antes do commit) | 657 | +1 dos mapas `PIPELINE_SETTINGS`/`FACTORIES` e +1 do Worker 2 com `class_names` errado; 645 passed + 12 skipped |
+| 15/12/2026 (ADR 023) | 655 | +9 unitários do `YoloDetector` (`class_names` contra os metadados) e +1 `real_model`; 643 passed + 12 skipped |
+| 14/12/2026 (ADR 022) | 645 | Dois workers e API: testes de API, cliente HTTP, Worker 1, fábrica de builders, fluxo dos dois workers e MongoDB real; 634 passed + 11 skipped |
 | 07/12/2026 (VISRES-303) | 478 | +28 do `Event` (`tests/unit/event/`); 476 passed + 2 skipped sem ONNX |
 | 04/12/2026 (reclassificação R1) | 450 | 30 casos movidos de `tests/unit/artifacts/` para `tests/integration/artifacts/`, sem mudar o corpo (conferido pela árvore sintática); total inalterado |
 | 04/12/2026 (manhã) | 450 | +14 de integração (T1–T12): 13 determinísticos e 1 com o YOLO real (`real_model`); 448 passed + 2 skipped sem ONNX. Fora da suíte: 332 + 1 skipped (inalterado) |

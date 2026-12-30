@@ -67,3 +67,23 @@ def test_object_detection_component_with_real_model(tmp_path):
 
         assert 0 <= x_min < x_max <= width
         assert 0 <= y_min < y_max <= height
+
+
+@pytest.mark.real_model
+def test_real_model_checks_configured_class_names():
+    """Accept the metadata order and reject any other, with a real ONNX model."""
+    model_path = os.environ.get("DETECTION_MODEL_PATH")
+
+    if not model_path:
+        pytest.skip("Detection model path is not configured.")
+
+    names = list(YoloDetector(YoloDetectorConfig(model_path=model_path)).class_names)
+
+    if len(names) < 2:
+        pytest.skip("The model needs two classes to change their order.")
+
+    same = YoloDetector(YoloDetectorConfig(model_path=model_path, class_names=names))
+    assert list(same.class_names) == names
+
+    with pytest.raises(ValueError, match="do not match the model metadata"):
+        YoloDetector(YoloDetectorConfig(model_path=model_path, class_names=names[::-1]))

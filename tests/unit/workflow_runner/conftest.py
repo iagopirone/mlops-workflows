@@ -83,5 +83,10 @@ def example_pipeline(make_step) -> Pipeline:
 
 @pytest.fixture
 def runner() -> WorkflowRunner:
-    """Return the runner under test."""
-    return WorkflowRunner()
+    """Return a runner with one thread, so the execution order is fixed.
+
+    The order and failure tests check the sequential semantics, which
+    ``max_workers=1`` keeps; the parallel behavior has its own tests in
+    ``test_parallel_execution.py``.
+    """
+    return WorkflowRunner(max_workers=1)

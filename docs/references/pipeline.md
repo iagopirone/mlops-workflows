@@ -21,7 +21,7 @@ sources:
 
 Implementado na VISRES-305 (26/11/2026). As decisões e os porquês estão no [ADR 012](../adr/012-pipeline-structure-validation.md), aceito em 26/11/2026. Versionado em 27/11/2026 no PR [#12](https://github.com/iagopirone/mlops-workflows/pull/12). Revisto em 01/12/2026 e versionado no mesmo PR: modelos Pydantic ([ADR 014](../adr/014-pydantic-pipeline-layer.md)) e **sem etapa de finalização** ([ADR 015](../adr/015-terminal-steps-without-finalization.md)).
 
-Este módulo **define e valida** a estrutura de um pipeline, e desde 04/12/2026 o `Step` também **executa** o próprio componente com `Step.execute()` ([ADR 016](../adr/016-step-execution-and-workflow-runner.md)). A ordem de execução, as falhas e a conclusão ficam no `WorkflowRunner` ([WorkflowRunner e execução das etapas](workflow-runner.md)). O `StepSelector` da VISRES-308 foi removido. O `PipelineSelector` continua como esqueleto em `mlops_workflows/domain.py` ([ADR 001](../adr/001-workflow-architecture.md)); o `Event` está em `mlops_workflows/event/` desde 07/12/2026, ainda sem uso ([evento de entrada](event.md)).
+Este módulo **define e valida** a estrutura de um pipeline, e desde 04/12/2026 o `Step` também **executa** o próprio componente com `Step.execute()` ([ADR 016](../adr/016-step-execution-and-workflow-runner.md)). A ordem de execução, as falhas e a conclusão ficam no `WorkflowRunner` ([WorkflowRunner e execução das etapas](workflow-runner.md)). O `StepSelector` da VISRES-308 foi removido. O `PipelineSelector` foi removido em 11/12/2026, e o seu papel ficou com os workers ([worker](worker.md)). O `Event` está em `mlops_workflows/event/` ([evento de entrada](event.md)).
 
 ## Arquivos
 
@@ -29,7 +29,7 @@ Este módulo **define e valida** a estrutura de um pipeline, e desde 04/12/2026 
 |---|---|
 | `mlops_workflows/pipeline/step.py` | `Step`: uso de um componente no pipeline e sua execução (`execute()`) |
 | `mlops_workflows/pipeline/pipeline.py` | `Pipeline`: identificador, entradas externas e etapas, validados na criação (estrutura e fluxo de dados) |
-| `mlops_workflows/domain.py` | Interface `PipelineRepository` (devolve um `PipelineBuilder`, [ADR 019](../adr/019-pipeline-definition-and-execution.md)) e esqueleto `PipelineSelector` |
+| `mlops_workflows/repositories/pipeline_repository.py` | Cadastro dos pipelines (`PipelineRepository`, `PipelineNotFoundError`), desde 14/12/2026 ([ADR 022](../adr/022-two-workers-crud-api.md)); substitui o `domain.py` |
 
 ## `Step`
 
@@ -90,7 +90,8 @@ class Pipeline(BaseModel):
     steps: tuple[InstanceOf[Step], ...] = Field(min_length=1)
 ```
 
-- `inputs` declara as entradas externas do pipeline, como a imagem do sensor ou um prompt fixo. Desde 10/12/2026 ([ADR 018](../adr/018-data-flow-validated-on-construction.md)); o `PipelineBuilder` preenche com o `sensor_data` do evento ([definição e execução](execution.md)).
+- `inputs` declara as entradas externas do pipeline, como a imagem do sensor ou um prompt fixo. Desde 10/12/2026 ([ADR 018](../adr/018-data-flow-validated-on-construction.md)); o `build_pipeline` preenche com o `sensor_data` do evento ([definição e execução](execution.md); antes de 17/12/2026, o `PipelineBuilder`).
+- Desde 17/12/2026, as regras de nomes únicos, dependências conhecidas e ciclos ficam em `mlops_workflows/pipeline/graph.py` (`find_duplicates`, `find_unknown_dependencies`, `find_cycle`), com as mesmas mensagens. O `Pipeline` e a definição declarativa (`PipelineRecord`) usam as mesmas funções ([ADR 025](../adr/025-declarative-pipeline-definitions.md)).
 
 - **Todas as etapas têm a mesma estrutura** ([ADR 015](../adr/015-terminal-steps-without-finalization.md)). Não há campo `finalization` nem propriedade `all_steps`.
 - **Etapa terminal:** aquela da qual nenhuma outra depende. Pode haver uma ou várias, sem marcação e sem número obrigatório. Uma etapa de finalização, se existir, é uma `Step` comum.
@@ -135,7 +136,7 @@ Aprovadas ou registradas pelo usuário em 26/11/2026 (ADR 012):
 
 ## Pipeline de exemplo
 
-Definido em `tests/unit/pipeline/test_example_pipeline.py` (`build_example_pipeline`). Ele só é construído e validado: nada é executado e nenhum arquivo é lido ou gravado.
+É o pipeline de células sanguíneas. Desde 17/12/2026, ele é cadastrado como definição declarativa (`DEFINITIONS["blood-cells"]`), construído pelo `build_pipeline` e executado com o `FakeDetector` em `tests/integration/workflow_runner/test_execution_flow.py`, que confere também as dependências abaixo. O `test_example_pipeline.py`, que montava esse grafo à mão só para validá-lo, foi removido na auditoria de testes de 17/12/2026, porque não verificava nada exclusivo.
 
 ```text
 detect ──┬──> visualize   (terminal)
@@ -160,7 +161,6 @@ A execução desse mesmo fluxo com componentes reais e o `FakeDetector`, gravand
 |---|---:|---|
 | `tests/unit/pipeline/test_step.py` | 21 | campos e padrões; entradas que não batem com o componente (faltando, tipo errado, a mais, ordem trocada); `output_artifacts` recusado como campo; tipos recusados pelo Pydantic (`loc` e `type`): `component`, artefatos (inclusive `dict` e tupla mista), nome, listas, dependência que não é texto; nome em branco; autodependência; dependência repetida; campo desconhecido; imutabilidade |
 | `tests/unit/pipeline/test_pipeline.py` | 22 | aceitos: uma etapa, sequencial, várias etapas terminais, ramos independentes que nunca se juntam, ramos paralelos que se juntam, etapas desconectadas, declaração fora da ordem topológica; preservação das instâncias; recusados: identificador, `steps` vazio, lista, item que não é `Step`, `dict`, campo `finalization`, nomes duplicados, dependência inexistente, ciclos (dois e três passos, e ao lado de um ramo válido); imutabilidade |
-| `tests/unit/pipeline/test_example_pipeline.py` | 2 | exemplo aceito na ordem de declaração; `visualize` e `count` são as etapas terminais e dependem só de `detect` |
 | `tests/unit/pipeline/test_step_execute.py` | 15 | `Step.execute()`: entradas como lista e na ordem; várias entradas e saídas; saídas lidas do componente; conferência do retorno (instância equivalente aceita; nome, localização, tipo, quantidade e ordem divergentes recusados); declaração quebrada só detectada depois da escrita; referência compartilhada imutável; falha no `prepare()`; `Step` inalterado |
 | `tests/unit/pipeline/test_pipeline_data_flow.py` | 14 | entradas e saídas de ancestrais aceitas (inclusive indiretos e fora de ordem); recusados: entrada sem origem, leitura sem dependência, etapa que lê a própria saída, dois produtores no mesmo `location`, gravação sobre entrada, referência divergente do produtor e da entrada, entradas divergentes entre si, `inputs` de tipo errado |
 

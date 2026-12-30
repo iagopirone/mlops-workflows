@@ -28,6 +28,13 @@ sources:
 
 Página para apresentar ao time o que foi construído até 02/12/2026, como as camadas se ligam e o que falta para a orquestração completa. Os detalhes de cada camada ficam nas páginas de referência; os diagramas anteriores continuam válidos para o seu recorte (veja [relação com os outros diagramas](#relação-com-os-outros-diagramas)).
 
+> **Atualização de 14/12/2026 ([ADR 022](../adr/022-two-workers-crud-api.md)).** Esta página é o retrato de 02/12/2026. A camada "o que falta" (`PipelineSelector`, implementação do `PipelineRepository`) foi **superada**:
+>
+> - o `PipelineSelector` saiu em 11/12/2026;
+> - hoje há dois workers, duas filas, uma API só de CRUD e o MongoDB, onde o `PipelineRepository` guarda o cadastro dos pipelines.
+>
+> A arquitetura atual está em [dois workers, duas filas e API](two-workers-architecture.md). O restante desta página não foi redesenhado.
+
 > **Atualização de 04/12/2026 ([ADR 016](../adr/016-step-execution-and-workflow-runner.md)).** A camada de orquestração mudou:
 > - o `StepSelector` e o `ComponentExecutor` foram **removidos**;
 > - o `Step` ganhou `execute()`, que chama `prepare()` e `execute()` do componente e confere as saídas;
@@ -152,7 +159,7 @@ flowchart LR
 
 - **Verificado em 02/12/2026** com o modelo YOLO real (`best.onnx`) e a imagem `BloodImage_00236.jpg` do BCCD: **17 detecções** (15 RBC, 1 WBC, 1 plaqueta), `detections.json`, `class_counts.json` e `annotated.png` gravados em disco. A imagem anotada foi conferida visualmente. A saída ficou fora do repositório.
 - **Cada componente foi chamado à mão**, com `prepare()` e `execute()` em sequência, e as referências foram passadas de um componente para o outro pelo script. **Esse encadeamento ainda não é executado automaticamente pelo `WorkflowRunner`.** Atualização de 04/12/2026: o runner já executa esse grafo, com componentes reais e o `FakeDetector`, em `tests/integration/workflow_runner/test_detection_flow.py`, e produz os mesmos arquivos do encadeamento manual. A demonstração com o YOLO real continua manual.
-- O mesmo grafo (detectar → visualizar e contar) está declarado como `Pipeline` em `tests/unit/pipeline/test_example_pipeline.py`, mas lá ele **só é construído e validado**; nenhum componente é executado.
+- O mesmo grafo (detectar → visualizar e contar) está cadastrado como definição declarativa (`blood-cells`) em `tests/integration/workflow_runner/test_execution_flow.py`, construído pelo `build_pipeline` e executado com o `FakeDetector`. O `test_example_pipeline.py`, que só o montava e validava, foi removido em 17/12/2026.
 - **Onde roda:** a visualização (PR #7) e a contagem (PR #8) ainda não estão na `rc`. A demonstração precisa de uma branch que contenha a pilha de PRs, como `feature/contagem-classes` ou as que estão acima dela (por exemplo `feature/selecao-etapas`).
 - `examples/demo_detection.py` desenha as caixas por conta própria e **não** usa o `DetectionVisualizationComponent`. Por isso a visualização da demonstração é feita pelo trecho Python abaixo.
 
@@ -407,7 +414,7 @@ Tudo abaixo é **proposta**; nada foi implementado. As tarefas do Jira são as s
 |---|---|---|
 | Revisar e mesclar a pilha de PRs | Levar à `rc` os componentes que faltam e a `feature/workflow-runner` | PRs #6–#8; PR da `feature/workflow-runner` |
 | Uso do `Event` | Ligar o pedido (`sensor_data`) às entradas da primeira etapa. Atualização de 07/12/2026: a VISRES-303 só organizou e validou o `Event` ([evento de entrada](../references/event.md)); esta ligação continua sem tarefa | — |
-| Implementação de `PipelineRepository` | Fornecer a definição (`PipelineBuilder`, desde 10/12/2026) pelo `pipeline_id` | VISRES-306 |
+| Implementação de `PipelineRepository` | Fornecer a definição (`PipelineBuilder`, desde 10/12/2026) pelo `pipeline_id`. Atualização de 17/12/2026: implementado no MongoDB pela Pipeline API, e a definição passou a ser declarativa ([ADR 025](../adr/025-declarative-pipeline-definitions.md)) | VISRES-306 |
 | Dono das saídas de cada execução | Decidir quem guarda as saídas por execução: componente, `Step` ou runner | VISRES-304 |
 | `PipelineSelector` | Receber o `Event`, buscar o pipeline e iniciar o runner | VISRES-310 |
 
